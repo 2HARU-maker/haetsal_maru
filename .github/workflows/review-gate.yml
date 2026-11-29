@@ -38,3 +38,5 @@ jobs:
         run: node .github/scripts/test_history_dates.cjs
       - name: Check history storage round trips
         run: node .github/scripts/test_history_storage_roundtrip.cjs
+      - name: Check coupon selection and quantity validation
+        run: node .github/scripts/test_coupon_grant.cjs

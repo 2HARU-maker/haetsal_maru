@@ -11471,8 +11471,8 @@ window.HaetsalFullscreen = (function(){
 </script>
 <script>
 window.HaetsalRuntimeGuard = (function(){
-  const APP_BUILD_NUMBER = 202611261813;
-  const APP_BUILD_LABEL = '20261126_1813';
+  const APP_BUILD_NUMBER = 202611291424;
+  const APP_BUILD_LABEL = '20261129_1424';
   const WRITE_SCHEMA_VERSION = 5;
   const IDLE_LIMIT_MS = 3 * 60 * 60 * 1000;
   const ACTIVITY_KEY = 'haetsalmaru_last_activity_at_v1';
@@ -31724,6 +31724,19 @@ body.mobile-tablet-device .pos-keyboard-btn{
       `;
     }
 
+    function updateAdminUserSelection(changedInput){
+      if(!app.querySelector('#adminUsersTableWrap')) return;
+      const selected = new Set(state.selectedUserIds);
+      const inputs = changedInput ? [changedInput] : app.querySelectorAll('input[data-action="toggle-user-select"]');
+      inputs.forEach(input => { input.checked = selected.has(input.dataset.userId); });
+      const visibleInputs = app.querySelectorAll('input[data-action="toggle-user-select"]');
+      const count = Array.from(visibleInputs).filter(input => selected.has(input.dataset.userId)).length;
+      const all = app.querySelector('#selectAllUsers');
+      if(all){ all.checked = visibleInputs.length > 0 && count === visibleInputs.length; all.indeterminate = count > 0 && count < visibleInputs.length; }
+      const label = app.querySelector('#adminSelectedUserCount');
+      if(label) label.textContent = '선택 ' + selected.size + '명';
+    }
+
     function updateAdminUsersSearchResults(){
       const wrap = app.querySelector('#adminUsersTableWrap');
       if(wrap){
@@ -31734,6 +31747,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
           return;
         }
         wrap.innerHTML = renderAdminUsersTableContent();
+        updateAdminUserSelection();
       }
     }
 
@@ -31890,6 +31904,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
               <div class="toolbar-right">
                 <button class="btn btn-emerald" data-action="open-add-user">➕ 사용자 추가</button>
                 <button class="btn btn-blue" data-action="open-bulk-coupon">🎟️ 쿠폰 지급</button>
+                <span id="adminSelectedUserCount" class="pill gray">선택 ${state.selectedUserIds.length}명</span>
                 <button class="btn btn-outline" data-action="open-offline-coupon-use">📝 앱 미사용일 차감</button>
                 <button class="btn btn-rose" data-action="open-coupon-restore">🧯 쿠폰 복구 점검</button>
                 <button class="btn btn-outline" data-action="open-coupon-usage-download">쿠폰 사용기록 다운로드</button>
@@ -35638,15 +35653,38 @@ body.mobile-tablet-device .pos-keyboard-btn{
       render();
     }
 
+    function getCouponAmountValue(){
+      const text = String(state.couponAmount);
+      const amount = Number(text);
+      return /^\d+$/.test(text) && Number.isSafeInteger(amount) && amount > 0 ? amount : null;
+    }
+
+    function updateCouponAmountControls(){
+      const input = modalRoot.querySelector('#couponAmount');
+      const valid = getCouponAmountValue() !== null;
+      if(input){ input.value = String(state.couponAmount); input.setCustomValidity(valid ? '' : '1 이상의 정수를 입력하세요.'); }
+      const confirm = modalRoot.querySelector('[data-action="confirm-bulk-coupon"]');
+      if(confirm) confirm.disabled = state.bulkCouponChangeInFlight || !valid;
+    }
+
+    function stepCouponAmount(delta){
+      const amount = getCouponAmountValue();
+      if(amount === null){ modalRoot.querySelector('#couponAmount')?.reportValidity(); return; }
+      const next = Math.max(1, amount + delta);
+      if(!Number.isSafeInteger(next)) return;
+      state.couponAmount = String(next);
+      updateCouponAmountControls();
+    }
+
     async function handleBulkCouponChange(){
       if(state.bulkCouponChangeInFlight) return;
       const selectedUserIds = Array.from(new Set((Array.isArray(state.selectedUserIds) ? state.selectedUserIds : []).map(id => String(id || '')).filter(Boolean)));
-      const couponAmount = Number(state.couponAmount || 0);
+      const couponAmount = getCouponAmountValue();
       const couponAction = String(state.couponAction || 'CHARGE');
       const couponReason = String(state.couponReason || '');
       const customReason = String(state.customReason || '').trim();
       if(selectedUserIds.length === 0){ showMessage('선택된 사용자가 없습니다.'); return; }
-      if(couponAmount <= 0){ showMessage('올바른 수량을 입력하세요.'); return; }
+      if(couponAmount === null){ updateCouponAmountControls(); modalRoot.querySelector('#couponAmount')?.reportValidity(); return; }
       const finalReason = couponReason === '기타' ? customReason : couponReason;
       if(couponReason === '기타' && !finalReason){ showMessage('사유를 입력하세요.'); return; }
       const isCharge = couponAction === 'CHARGE';
@@ -40008,6 +40046,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
     let autoReturnOrderId = null;
     let searchTermIsComposing = false;
     let orderEntryInputIsComposing = false;
+    let renderedCouponModalKey = '';
     let adminUserSearchIsComposing = false;
     let adminUserSearchRemoteRenderPending = false;
     let adminCouponRecalcSearchIsComposing = false;
@@ -40329,6 +40368,8 @@ body.mobile-tablet-device .pos-keyboard-btn{
     function flushDeferredOrderSearchRemoteRender(reason){
       if(!deferredOrderSearchRemoteRender || isAdminUserSearchActiveForRemoteRender() || searchTermIsComposing || orderEntryInputIsComposing || orderEditInputIsComposing || orderUserSearchSelecting || isOrderInputFocusedForRemoteRender() || isOrderEditInputFocusedForRemoteRender() || isDashboardDateInputFocusedForRemoteRender() || isLoginModalInputActiveForRemoteRender() || isOrderSubmitInteractionActiveForRemoteRender()) return;
       const active = document.activeElement;
+      if(adminUserSearchRemoteRenderPending && state.appRole === 'ADMIN' && isDashboardView() && state.dashboardTab === 'USERS'
+        && active && app.contains(active) && active.matches('input[data-action="toggle-user-select"], #selectAllUsers')) return;
       const controlFocus = adminUserSearchRemoteRenderPending && state.appRole === 'ADMIN' && isDashboardView() && state.dashboardTab === 'USERS'
         && active && app.contains(active) && active.matches('button[data-action], input[type="checkbox"]')
         && (active.id || active.dataset.action)
@@ -41144,7 +41185,14 @@ body.mobile-tablet-device .pos-keyboard-btn{
           setTimeout(() => loadArchivedCompletedOrdersForDate(key, { renderBefore:false }), 0);
         }
       }
-      modalRoot.innerHTML = renderModals();
+      const couponModalKey = state.showCouponModal && state.appRole === 'ADMIN' && state.currentView === 'ADMIN_DASHBOARD'
+        ? JSON.stringify([state.selectedUserIds, state.couponAction, state.couponReason, state.bulkCouponChangeInFlight]) : '';
+      // Shared updates must keep the native select and composing input attached.
+      if(!couponModalKey || couponModalKey !== renderedCouponModalKey || !modalRoot.querySelector('#couponReason')){
+        modalRoot.innerHTML = renderModals();
+        renderedCouponModalKey = couponModalKey;
+      }
+      updateAdminUserSelection();
       setupAutoReturn();
       restoreOrderScrollPosition(orderScrollSnapshot);
       restoreAdminUsersListScrollPosition(adminUsersScrollSnapshot);
@@ -45133,10 +45181,10 @@ body.mobile-tablet-device .pos-keyboard-btn{
           </div>
           <div class="field">
             <div class="qty-wrap" style="padding:0">
-              <div class="label" style="margin:0">수량</div>
+              <label class="label" for="couponAmount" style="margin:0">수량</label>
               <div class="qty-control" style="padding:6px 8px;gap:10px">
                 <button data-action="coupon-amount-minus">-</button>
-                <div class="qty-num" style="font-size:24px">${Number(state.couponAmount || 1)}</div>
+                <input id="couponAmount" class="input qty-num" type="text" inputmode="numeric" pattern="[0-9]*" required value="${escapeHtml(String(state.couponAmount))}" style="width:100px;font-size:24px;text-align:center">
                 <button data-action="coupon-amount-plus">+</button>
               </div>
             </div>
@@ -45150,7 +45198,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
             </select>
           </div>
           ${state.couponReason === '기타' ? `<div class="field"><input id="customReason" class="input" type="text" placeholder="사유를 입력하세요" value="${escapeHtml(state.customReason)}"></div>` : ''}
-          <button class="btn btn-dark" style="width:100%" data-action="confirm-bulk-coupon" ${state.bulkCouponChangeInFlight ? 'disabled' : ''}>적용하기</button>
+          <button class="btn btn-dark" style="width:100%" data-action="confirm-bulk-coupon" ${state.bulkCouponChangeInFlight || getCouponAmountValue() === null ? 'disabled' : ''}>적용하기</button>
         `);
       }
 
@@ -45608,6 +45656,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
         syncCouponHistoryRecoveryConflictConfirmButton(issueId);
         return;
       }
+      if(t.id === 'couponAmount'){ state.couponAmount = t.value; updateCouponAmountControls(); return; }
       if(t.id === 'customReason'){ state.customReason = t.value; return; }
     });
 
@@ -45889,7 +45938,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
         ensureDashboardRuntimeDefaults();
         const visibleUsers = getAdminUsersForDisplay();
         state.selectedUserIds = t.checked ? visibleUsers.map(user => user.id) : [];
-        render();
+        updateAdminUserSelection();
         return;
       }
     });
@@ -47857,7 +47906,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
         const userId = btn.dataset.userId;
         if(state.selectedUserIds.includes(userId)) state.selectedUserIds = state.selectedUserIds.filter(id => id !== userId);
         else state.selectedUserIds = [...state.selectedUserIds, userId];
-        render();
+        updateAdminUserSelection(btn);
       }
       else if(action === 'change-coupon'){
         handleCouponChange(btn.dataset.userId, Number(btn.dataset.delta || 0));
@@ -48129,12 +48178,10 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
         render();
       }
       else if(action === 'coupon-amount-minus'){
-        state.couponAmount = Math.max(1, Number(state.couponAmount || 1) - 1);
-        render();
+        stepCouponAmount(-1);
       }
       else if(action === 'coupon-amount-plus'){
-        state.couponAmount = Number(state.couponAmount || 1) + 1;
-        render();
+        stepCouponAmount(1);
       }
       else if(action === 'confirm-bulk-coupon'){
         handleBulkCouponChange();
