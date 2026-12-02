@@ -40,3 +40,5 @@ jobs:
         run: node .github/scripts/test_history_storage_roundtrip.cjs
       - name: Check coupon selection and quantity validation
         run: node .github/scripts/test_coupon_grant.cjs
+      - name: Check tablet order cup display and item selection
+        run: node .github/scripts/test_tablet_order_editor.cjs

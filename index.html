@@ -11182,6 +11182,44 @@ window.HaetsalViewRestore = (function(){
   return { intent:intent, pending:!!intent };
 })();
 </script>
+<style id="v1-work-cup-and-edit-selection">
+#order-screen.active .dashboard-orders .order-work-card .order-item-line-work{
+  display:flex !important;flex-direction:column !important;align-items:stretch !important;
+  white-space:normal !important;max-height:none !important;overflow:visible !important;
+}
+#order-screen.active .dashboard-orders .order-work-card .order-item-cup-request{
+  display:flex !important;flex-direction:column !important;align-items:stretch !important;
+  width:100% !important;max-width:none !important;gap:4px !important;overflow:visible !important;
+}
+#order-screen.active .dashboard-orders .order-work-card .order-item-line-main,
+#order-screen.active .dashboard-orders .order-work-card .order-item-line-main .line-qty{
+  font-size:20px !important;line-height:1.4 !important;
+}
+#order-screen.active .dashboard-orders .order-work-card .order-item-tumbler-info,
+#order-screen.active .dashboard-orders .order-work-card .order-item-request-info,
+#order-screen.active .dashboard-orders .order-work-card .order-row-memo-large{
+  display:block !important;font-size:20px !important;line-height:1.4 !important;
+  white-space:normal !important;overflow-wrap:anywhere;word-break:normal;
+  max-width:none !important;max-height:none !important;height:auto !important;
+  overflow:visible !important;text-overflow:clip !important;padding:6px 8px !important;
+}
+#order-screen.active .dashboard-orders .order-work-card .order-work-complete .btn{
+  min-width:88px !important;min-height:64px !important;white-space:normal !important;
+  display:flex !important;flex-direction:column !important;align-items:center !important;justify-content:center !important;padding:8px 6px !important;gap:4px !important;
+}
+#order-screen.active .dashboard-orders .order-work-card .order-work-complete .order-complete-count,
+#order-screen.active .dashboard-orders .order-work-card .order-work-complete .order-complete-label{
+  font-size:20px !important;line-height:1.4 !important;
+}
+.edit-order-items-count{margin:0 0 8px;font-size:18px;font-weight:900;color:#1f2937;}
+.edit-order-item-summaries{display:grid;gap:6px;margin-bottom:12px;}
+.edit-order-item-summary{display:block;width:100%;min-height:52px;padding:8px 10px;border:2px solid #cbd5e1;border-radius:12px;background:#fff;color:#334155;text-align:left;font:inherit;font-size:16px;line-height:1.4;white-space:normal;overflow-wrap:anywhere;cursor:pointer;}
+.edit-order-item-summary[aria-pressed="true"]{border-color:#2563eb;background:#eff6ff;color:#1e3a8a;}
+.edit-order-item-summary:focus-visible{outline:3px solid #1d4ed8;outline-offset:2px;}
+.edit-order-item-summary-main{display:flex;justify-content:space-between;gap:8px;font-weight:900;}
+.edit-order-item-summary-cup,.edit-order-item-summary-request{display:block;margin-top:3px;}
+.edit-order-item-summary-request{color:#9f1239;}
+</style>
 </head>
 <body>
 <section id="view-restore-screen" aria-labelledby="view-restore-title">
@@ -11471,8 +11509,8 @@ window.HaetsalFullscreen = (function(){
 </script>
 <script>
 window.HaetsalRuntimeGuard = (function(){
-  const APP_BUILD_NUMBER = 202612022150;
-  const APP_BUILD_LABEL = '20261202_2150';
+  const APP_BUILD_NUMBER = 202612022350;
+  const APP_BUILD_LABEL = '20261202_2350';
   const WRITE_SCHEMA_VERSION = 5;
   const IDLE_LIMIT_MS = 3 * 60 * 60 * 1000;
   const ACTIVITY_KEY = 'haetsalmaru_last_activity_at_v1';
@@ -25944,8 +25982,9 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
     }
 
     function renderOrderItemLines(order, mode='inline'){
-      const items = getOrderItemsForDisplay(order);
       const useWorkLayout = mode === 'work';
+      const sourceItems = getOrderItemsForDisplay(order);
+      const items = useWorkLayout ? groupAdjacentOrderDisplayItems(sourceItems) : sourceItems;
       return `
         <div class="${useWorkLayout ? 'order-item-line-list order-item-line-list-work' : 'order-items-inline'}">
           ${items.map((item, idx) => {
@@ -25957,7 +25996,7 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
               return `
                 <div class="order-item-line-work">
                   <span class="order-item-line-main"><span class="line-qty">${Number(item.quantity || 0)}잔</span> ${escapeHtml(orderTempLabel(item.temp))} ${escapeHtml(getMenuNameForWorkDisplay(item))}</span>
-                  ${cupInfo ? `<span class="order-item-cup-request"><span class="order-item-tumbler-info">(${escapeHtml(cupInfo)})</span>${itemMemo ? `<span class="order-item-request-info">${escapeHtml(itemMemo)}</span>` : ''}</span>` : (itemMemo ? `<span class="order-item-cup-request"><span class="order-item-request-info">${escapeHtml(itemMemo)}</span></span>` : '')}
+                  <span class="order-item-cup-request"><span class="order-item-tumbler-info">컵: ${escapeHtml(getOrderItemCupSummary(item, order))}</span>${itemMemo ? `<span class="order-item-request-info">음료 요청: ${escapeHtml(itemMemo)}</span>` : ''}</span>
                 </div>
               `;
             }
@@ -25968,6 +26007,42 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
           }).join('')}
         </div>
       `;
+    }
+
+    function getOrderItemCupSummary(item, order={}){
+      const describe = unit => {
+        const cupType = String(unit.cupType || '').toUpperCase();
+        if(!cupType) return '컵 선택 필요';
+        return cupType === 'TUMBLER'
+          ? String(unit.assignedTumblerLabel || unit.assignedTumblerCustomInfo || unit.tumblerInfo || order.tumblerInfo || '텀블러').trim()
+          : orderCupLabel(cupType);
+      };
+      if(Number(item.quantity || 1) > 1 && Array.isArray(item.unitChoices) && item.unitChoices.length){
+        return normalizeOrderUnitChoicesForItem(item).map((unit, index) => `${index + 1}잔째 ${describe(unit)}`).join(' · ');
+      }
+      return describe(item);
+    }
+
+    function groupAdjacentOrderDisplayItems(items){
+      // 저장기는 컵별로 나누므로 인접한 같은 음료만 표시용으로 묶는다.
+      const key = item => JSON.stringify([item.menuName, item.temp, item.itemMemo, !!item.whippedCreamAdded,
+        !!item.shotAdjustAllowed, Number(item.defaultShotCount || 0), Number(item.shotCount || 0), !!item.shotCountTouched,
+        item.shotMenuName || '', Number(item.couponPolicyVersion || 0), item.couponMenuNameSnapshot || '',
+        !!item.usesMilkSnapshot, Number(item.couponCostPerCup || 0)]);
+      const groups = [];
+      items.forEach(item => {
+        const units = createEditOrderUnitChoicesFromSource(item, item);
+        const previous = groups[groups.length - 1];
+        if(previous && key(previous) === key(item)){
+          previous.quantity += Number(item.quantity || 1);
+          previous.unitChoices.push(...units);
+          previous.groupedCupSelection = true;
+          previous.couponCostTotal = Number(previous.couponCostTotal || 0) + Number(item.couponCostTotal || 0);
+        }else{
+          groups.push({ ...item, quantity:Number(item.quantity || 1), unitChoices:units });
+        }
+      });
+      return groups;
     }
 
     function getOwnHistoryDetailOrder(userId, orderId){
@@ -34489,7 +34564,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
         normalized.unitChoices = createEditOrderUnitChoicesFromSource(normalized, item);
         return normalized;
       });
-      return items.length ? items : [createDefaultOrderItem()];
+      return items.length ? groupAdjacentOrderDisplayItems(items) : [createDefaultOrderItem()];
     }
 
     function getEditablePendingOrders(){
@@ -34591,12 +34666,14 @@ body.mobile-tablet-device .pos-keyboard-btn{
         target:String(target || ''),
         itemIndex:Number(itemIndex == null ? -1 : itemIndex)
       };
+      if(Number.isInteger(itemIndex) && itemIndex >= 0) state.editOrderActiveIndex = itemIndex;
       render();
       focusOrderEditValidationTarget();
     }
 
     function resetOrderEditRuntime(){
       state.editingOrderId = null;
+      state.editOrderActiveIndex = 0;
       state.editOrderData = { quantity:1, cupType:'TUMBLER', deliveryType:'PICKUP', deliveryLocation:'', tumblerInfo:'', memo:'', items:[], editStartedByUser:false };
       state.editOrderInitialSnapshot = '';
       state.editOrderBaseVersion = { editedAt:'', statusRevision:1, stageRevision:1 };
@@ -34636,6 +34713,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
         return;
       }
       state.editingOrderId = order.id;
+      state.editOrderActiveIndex = 0;
       orderEditInputIsComposing = false;
       state.editOrderData = {
         quantity: Number(getOrderTotalQuantity(order) || order.quantity || 1),
@@ -35175,7 +35253,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
       return `
         <div class="edit-order-item-card" data-edit-order-index="${index}" data-edit-order-changed="${changed ? 'true' : 'false'}">
           <div class="edit-order-item-head">
-            <div class="edit-order-item-title">메뉴${index + 1}${changed ? '<span class="edit-order-changed-badge">변경됨</span>' : ''}</div>
+            <div class="edit-order-item-title">${index + 1}. ${escapeHtml(item.menuName || '새 음료')} 편집${changed ? '<span class="edit-order-changed-badge">변경됨</span>' : ''}</div>
             ${itemCount > 1 ? `<button type="button" class="btn btn-outline" style="padding:7px 10px;font-size:12px;color:#be123c;border-color:#fecdd3" data-action="edit-order-remove-item" data-index="${index}" ${state.editOrderSaveInFlight ? 'disabled' : ''}>삭제</button>` : ''}
           </div>
           <div class="edit-order-item-main-row">
@@ -35239,15 +35317,63 @@ body.mobile-tablet-device .pos-keyboard-btn{
 
     function renderEditOrderItemsSection(){
       ensureEditOrderItemsRuntime();
+      const items = state.editOrderData.items;
+      const selectedIndex = Math.max(0, Math.min(Number(state.editOrderActiveIndex) || 0, items.length - 1));
+      state.editOrderActiveIndex = selectedIndex;
       return `
-        <div class="field">
-          <label>주문 내용</label>
-          <div class="edit-order-items-wrap">
-            ${state.editOrderData.items.map((item, index) => renderEditOrderItemInputSet(item, index)).join('')}
+        <div class="field edit-order-items-section">
+          <p class="edit-order-items-count">음료 항목 ${items.length}개 · 총 ${getOrderTotalQuantityFromItems(items)}잔</p>
+          <div class="edit-order-item-summaries" role="group" aria-label="편집할 음료 선택">
+            ${items.map((item, index) => `
+              <button type="button" class="edit-order-item-summary" data-action="select-edit-order-item" data-index="${index}" aria-pressed="${index === selectedIndex ? 'true' : 'false'}" aria-controls="edit-order-selected-item" ${state.editOrderSaveInFlight ? 'disabled' : ''}>
+                <span class="edit-order-item-summary-main"><span>${index + 1}. ${escapeHtml(orderTempLabel(item.temp))} ${escapeHtml(getMenuNameForWorkDisplay({ ...item, menuName:item.menuName || item.menuQuery || '메뉴 선택 필요' }))} · ${Number(item.quantity || 1)}잔</span><span>${index === selectedIndex ? '편집 중' : '편집'}</span></span>
+                <span class="edit-order-item-summary-cup">컵: ${escapeHtml(getOrderItemCupSummary(item))}</span>
+                ${String(item.itemMemo || '').trim() ? `<span class="edit-order-item-summary-request">음료 요청: ${escapeHtml(item.itemMemo)}</span>` : ''}
+              </button>`).join('')}
+          </div>
+          <div class="edit-order-items-wrap" id="edit-order-selected-item">
+            ${renderEditOrderItemInputSet(items[selectedIndex], selectedIndex)}
           </div>
           <button type="button" class="btn btn-outline" style="width:100%;margin-top:12px;border-color:#bfdbfe;color:#1d4ed8" data-action="edit-order-add-item" ${state.editOrderSaveInFlight ? 'disabled' : ''}>➕ 메뉴 추가</button>
         </div>
       `;
+    }
+
+    function getEditOrderTumblerValidationIndex(validatedItems){
+      const groups = state.editOrderData.items.map(item => createEditOrderUnitChoicesFromSource(item, item));
+      const rows = Array.isArray(validatedItems) ? validatedItems : [];
+      const missing = rows.find(item => item.cupType === 'TUMBLER' && !hasItemTumblerAssignment(item));
+      const rentalIds = new Set();
+      const duplicate = !missing && rows.find(item => {
+        if(!isRentalTumblerAssignment(item)) return false;
+        const id = String(item.assignedTumblerId || '').trim();
+        if(!id) return false;
+        if(rentalIds.has(id)) return true;
+        rentalIds.add(id);
+        return false;
+      });
+      const target = missing || duplicate || rows.find(item => item.cupType === 'TUMBLER');
+      const displayTarget = target ? getOrderItemsForDisplay({ items:[target] })[0] : null;
+      const recipe = item => JSON.stringify([String(item.menuName || '').trim(), String(item.temp || 'ICE').toUpperCase(), String(item.itemMemo || '').trim()]);
+      const affected = item => missing
+        ? item.cupType === 'TUMBLER' && !hasItemTumblerAssignment(item)
+        : (duplicate ? isRentalTumblerAssignment(item) && String(item.assignedTumblerId || '').trim() === String(duplicate.assignedTumblerId || '').trim() : item.cupType === 'TUMBLER');
+      const preferred = state.editOrderData.items.findIndex((item, index) => (!displayTarget || recipe(item) === recipe(displayTarget)) && groups[index].some(affected));
+      return Math.max(0, preferred >= 0 ? preferred : groups.findIndex(items => items.some(affected)));
+    }
+
+    function selectEditOrderItem(index){
+      if(state.editOrderSaveInFlight || !Number.isInteger(index) || !state.editOrderData.items[index]) return;
+      if(state.editOrderActiveIndex === index) return;
+      state.editOrderActiveIndex = index;
+      const section = modalRoot.querySelector('.edit-order-items-section');
+      const modal = getOrderEditModalScrollContainer();
+      const top = modal ? modal.scrollTop : 0;
+      if(!section) return;
+      section.outerHTML = renderEditOrderItemsSection();
+      if(modal) modal.scrollTop = top;
+      const selected = modalRoot.querySelector(`.edit-order-item-summary[data-index="${index}"]`);
+      if(selected) selected.focus({ preventScroll:true });
     }
 
     function saveOrderEditDiagnosticRecord(record){
@@ -35331,13 +35457,13 @@ body.mobile-tablet-device .pos-keyboard-btn{
       const linkedRentCount = Array.isArray(order.rentOrderTumblers) ? order.rentOrderTumblers.length : 0;
       const editRentOrderIssue = getOrderTumblerAssignmentIssue(newItems, (order.tumblerRentOrder || order.rentOrderSource === 'TUMBLER_RENT_ORDER' || linkedRentCount > 0) ? linkedRentCount : 0);
       if(editRentOrderIssue){
-        const tumblerItemIndex = Math.max(0, newItems.findIndex(item => item.cupType === 'TUMBLER'));
+        const tumblerItemIndex = getEditOrderTumblerValidationIndex(newItems);
         showOrderEditValidation(editRentOrderIssue, 'tumbler', tumblerItemIndex);
         return;
       }
-      const unavailableMenuIndex = preserveOrderItems ? -1 : newItems.findIndex(item => !!findUnavailableOrderMenu(item.menuName));
+      const unavailableMenuIndex = preserveOrderItems ? -1 : state.editOrderData.items.findIndex(item => !!findUnavailableOrderMenu(item.menuName));
       if(unavailableMenuIndex >= 0){
-        const unavailableMenu = findUnavailableOrderMenu(newItems[unavailableMenuIndex].menuName);
+        const unavailableMenu = findUnavailableOrderMenu(state.editOrderData.items[unavailableMenuIndex].menuName);
         showOrderEditValidation(`${unavailableMenu.name} 메뉴는 현재 ${getMenuStatusLabel(unavailableMenu.status)} 상태입니다. 다른 메뉴를 선택해주세요.`, 'menu', unavailableMenuIndex);
         return;
       }
@@ -35350,7 +35476,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
       }
       const tumblerSummary = getOrderTumblerInfoSummary(newItems);
       if(newItems.some(item => item.cupType === 'TUMBLER') && !String(tumblerSummary || state.editOrderData.tumblerInfo || '').trim()){
-        const tumblerItemIndex = Math.max(0, newItems.findIndex(item => item.cupType === 'TUMBLER'));
+        const tumblerItemIndex = getEditOrderTumblerValidationIndex(newItems);
         showOrderEditValidation('텀블러 정보를 입력하거나 사용할 텀블러 번호를 선택해주세요.', 'tumbler', tumblerItemIndex);
         return;
       }
@@ -40358,6 +40484,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
         refreshActiveOrderInputPartialUi();
         return;
       }
+      if(state.editingOrderId) requestOrderEditModalScrollRestore();
       if(getActiveOrderLifecycleScrollSnapshot()){
         requestOrderLifecycleRender();
         return;
@@ -40376,6 +40503,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
         ? { id:active.id || '', tagName:active.tagName, type:active.type || '', action:active.dataset.action || '', value:active.dataset.value || '', userId:active.dataset.userId || '' } : null;
       deferredOrderSearchRemoteRender = false;
       requestOrderScrollRestore();
+      if(state.editingOrderId) requestOrderEditModalScrollRestore();
       render();
       if(controlFocus && document.activeElement === document.body){
         const matches = Array.from(app.querySelectorAll('button[data-action], input[type="checkbox"]')).filter(control => !control.disabled
@@ -42004,7 +42132,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
             </div>
             <div class="order-work-items">
               ${renderOrderItemLines(order, 'work')}
-              ${String(order.memo || '').trim() ? `<div class="order-row-memo-large">요청사항: ${escapeHtml(order.memo || '')}</div>` : ''}
+              ${String(order.memo || '').trim() ? `<div class="order-row-memo-large">주문 전체 요청: ${escapeHtml(order.memo || '')}</div>` : ''}
             </div>
           </div>
           <div class="order-work-complete">
@@ -42065,7 +42193,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
             </div>
             <div class="order-work-items">
               ${renderOrderItemLines(order, 'work')}
-              ${String(order.memo || '').trim() ? `<div class="order-row-memo-large">요청사항: ${escapeHtml(order.memo || '')}</div>` : ''}
+              ${String(order.memo || '').trim() ? `<div class="order-row-memo-large">주문 전체 요청: ${escapeHtml(order.memo || '')}</div>` : ''}
             </div>
           </div>
           <div class="order-work-complete">
@@ -47708,6 +47836,9 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       else if(action === 'start-edit-order'){
         startOrderEdit(btn.dataset.orderId, false);
       }
+      else if(action === 'select-edit-order-item'){
+        selectEditOrderItem(Number(btn.dataset.index));
+      }
       else if(action === 'edit-order-set-delivery'){
         setEditOrderDeliveryType(btn.dataset.value || 'PICKUP');
         render();
@@ -47773,13 +47904,17 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       else if(action === 'edit-order-add-item'){
         ensureEditOrderItemsRuntime();
         state.editOrderData.items = [...state.editOrderData.items, createDefaultOrderItem()];
+        state.editOrderActiveIndex = state.editOrderData.items.length - 1;
         autoAssignEditOrderItemTumblers();
         render();
       }
       else if(action === 'edit-order-remove-item'){
         const idx = Number(btn.dataset.index || 0);
         ensureEditOrderItemsRuntime();
-        if(state.editOrderData.items.length > 1) state.editOrderData.items = state.editOrderData.items.filter((_, itemIndex) => itemIndex !== idx);
+        if(state.editOrderData.items.length > 1){
+          state.editOrderData.items = state.editOrderData.items.filter((_, itemIndex) => itemIndex !== idx);
+          state.editOrderActiveIndex = Math.max(0, Math.min(state.editOrderActiveIndex - (idx < state.editOrderActiveIndex ? 1 : 0), state.editOrderData.items.length - 1));
+        }
         render();
       }
       else if(action === 'close-edit-order'){
