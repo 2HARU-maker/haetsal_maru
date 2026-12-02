@@ -33,6 +33,8 @@ function scopeHarness({cached=false,serverError}={}){
   ctx.syncScopedRealtimeSubscriptions();
   return Object.assign(h,{subs,retries,metrics,confirmations,setBlocked:v=>blocked=v,setOnline:v=>online=v,reads:()=>confirmations.reduce((n,c)=>n+c.calls.read,0)});
 }
+module.exports={scopeHarness};
+if(require.main===module){
 let regressionSettled=false;
 process.once('beforeExit',()=>{if(!regressionSettled){console.error('Auto recovery regression did not complete');process.exitCode=1;}});
 (async()=>{
@@ -155,3 +157,5 @@ process.once('beforeExit',()=>{if(!regressionSettled){console.error('Auto recove
   }
   regressionSettled=true;console.log(JSON.stringify({status:'PASS_CODE_MODEL',scope:'actual connection and scope functions; controlled clocks/auth/SDK only',n:rows.length,rows,SDK:false}));
 })().catch(e=>{regressionSettled=true;console.error(e);process.exitCode=1;});
+
+}

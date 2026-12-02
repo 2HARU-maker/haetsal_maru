@@ -11471,8 +11471,8 @@ window.HaetsalFullscreen = (function(){
 </script>
 <script>
 window.HaetsalRuntimeGuard = (function(){
-  const APP_BUILD_NUMBER = 202611291424;
-  const APP_BUILD_LABEL = '20261129_1424';
+  const APP_BUILD_NUMBER = 202612022150;
+  const APP_BUILD_LABEL = '20261202_2150';
   const WRITE_SCHEMA_VERSION = 5;
   const IDLE_LIMIT_MS = 3 * 60 * 60 * 1000;
   const ACTIVITY_KEY = 'haetsalmaru_last_activity_at_v1';
@@ -53262,11 +53262,17 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
     if(isConnectionStopped() || (typeof navigator !== 'undefined' && navigator.onLine === false) || document.hidden) return Promise.resolve(false);
     const scope = window.HaetsalRealtimeScope;
     const health = scope && scope.getRecoveryState ? scope.getRecoveryState() : null;
-    if(transition && ['online','foreground','authenticated-scopes'].includes(reason) && scope && scope.recoverySignal) scope.recoverySignal();
+    if(transition && ['online','foreground','authenticated-scopes','server-scope-snapshot'].includes(reason) && (reason !== 'server-scope-snapshot' || (health && health.exhausted)) && scope && scope.recoverySignal) scope.recoverySignal();
     const receiptRecovery = isOriginalOrderSaveUnknown() && (transition || receiptSignal || reason === 'token-verified');
     if(connectionState === 'ready' && !(health && (health.confirmationDue || health.unauthenticated)) && !receiptRecovery) return Promise.resolve(true);
+    const live = scope && scope.getLiveOrderSnapshot ? scope.getLiveOrderSnapshot() : null;
+    const listProof = connectionRun && connectionRun.listFailureProof;
+    const recoveredList = ['live-server-snapshot','late-settlement'].includes(reason) && health && health.healthy && !health.unauthenticated
+      && live && live.ready && listProof && live.scope === listProof && listProof.isCurrent()
+      && connectionRun.user === auth.currentUser && connectionRun.authGeneration === operatorAuthGeneration;
     if(connectionState === 'blocked' || (connectionState === 'failed' && !isTransientConnectionError({ code:connectionError })
-      && !['connection/wait-timeout','unauthenticated','firestore/unauthenticated'].includes(connectionError))) return Promise.resolve(false);
+      && !['connection/wait-timeout','unauthenticated','firestore/unauthenticated'].includes(connectionError)
+      && !(recoveredList && ['live-order-list-partial','live-order-list-unconfirmed','live-order-unconfirmed'].includes(connectionError)))) return Promise.resolve(false);
     if(transition && !connectionTask && connectionAttempt >= 6 && connectionRecoveryEpochs < 2 && Date.now() - connectionRecoverySignalAt >= 30000){
       connectionRecoveryEpochs += 1;
       connectionRecoverySignalAt = Date.now();
@@ -53450,6 +53456,8 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       }catch(error){
         snapshotFailure = { error };
         run.snapshotError = String(error && error.code || 'connection-failed');
+        const failedList = window.HaetsalRealtimeScope.getLiveOrderSnapshot && window.HaetsalRealtimeScope.getLiveOrderSnapshot();
+        run.listFailureProof = failedList && failedList.scope;
       }
       if(!isCurrentConnectionRun(run)) throw Object.assign(new Error('connection-superseded'), { code:'auth/session-changed' });
       run.stage = 'save';
@@ -53512,7 +53520,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       if(connectionState === 'ready' && health && health.healthy && !health.unauthenticated && serverReady && !isOriginalOrderSaveUnknown()){ connectionAuthRefreshGeneration = -1; connectionRecoveryEpochs = 0; connectionAttempt = 0; }
       renderConnectionNotice();
       if(key === 'live-order-query') requestConnectionRecovery('live-server-snapshot', recovered);
-      else if(recovered && connectionState !== 'ready') requestConnectionRecovery('server-scope-snapshot', true);
+      else if(recovered && (connectionState !== 'ready' || (health && health.exhausted))) requestConnectionRecovery('server-scope-snapshot', true);
     },
     scopeReleased:key => { connectionFailures.delete(key); renderConnectionNotice(); }
   };
@@ -64669,9 +64677,10 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       getRecoveryState:() => {
         const required = getRealtimeScopeState().operatorDashboard;
         const entry = scopedRealtimeSubscriptions.get('live-order-query');
+        const retry = scopedRealtimeRetryStates.get('live-order-query');
         const degraded = !!(required && (!entry || ['starting','cached'].includes(entry.status)));
         const authenticationFailures = Array.from(scopedRealtimeRetryStates.values()).filter(retry => /^(unauthenticated|firestore\/unauthenticated)$/.test(retry.lastErrorCode));
-        return { required, healthy:required ? !!(entry && entry.status === 'healthy') : scopedRealtimeSubscriptions.size > 0 && Array.from(scopedRealtimeSubscriptions.values()).every(value => value.status === 'healthy'), degraded, confirmationDue:degraded && (!entry || entry.confirmedTokenGeneration !== operatorTokenGeneration || Date.now() - entry.statusSince >= CONNECTION_WAIT_TIMEOUT_MS), unauthenticated:authenticationFailures.length > 0, needsTokenRefresh:authenticationFailures.some(retry => retry.terminal && retry.authGeneration === operatorAuthGeneration && !(operatorTokenGeneration > retry.tokenGeneration)) };
+        return { required, exhausted:!!(required && retry && retry.exhausted && !retry.terminal), healthy:required ? !!(entry && entry.status === 'healthy') : scopedRealtimeSubscriptions.size > 0 && Array.from(scopedRealtimeSubscriptions.values()).every(value => value.status === 'healthy'), degraded, confirmationDue:degraded && (!entry || entry.confirmedTokenGeneration !== operatorTokenGeneration || Date.now() - entry.statusSince >= CONNECTION_WAIT_TIMEOUT_MS), unauthenticated:authenticationFailures.length > 0, needsTokenRefresh:authenticationFailures.some(retry => retry.terminal && retry.authGeneration === operatorAuthGeneration && !(operatorTokenGeneration > retry.tokenGeneration)) };
       },
       reconnect:() => runScopedRealtimeHealthCheck(true),
       confirmCurrent:async function(isCurrent, registerCleanup){
