@@ -11211,6 +11211,9 @@ window.HaetsalViewRestore = (function(){
 #order-screen.active .dashboard-orders .order-work-card .order-work-complete .order-complete-label{
   font-size:20px !important;line-height:1.4 !important;
 }
+#order-screen.active .page-dashboard.dashboard-orders-tab-active .main-col > .main-card{
+  flex-shrink:0 !important;
+}
 .edit-order-items-count{margin:0 0 8px;font-size:18px;font-weight:900;color:#1f2937;}
 .edit-order-item-summaries{display:grid;gap:6px;margin-bottom:12px;}
 .edit-order-item-summary{display:block;width:100%;min-height:52px;padding:8px 10px;border:2px solid #cbd5e1;border-radius:12px;background:#fff;color:#334155;text-align:left;font:inherit;font-size:16px;line-height:1.4;white-space:normal;overflow-wrap:anywhere;cursor:pointer;}
@@ -11509,8 +11512,8 @@ window.HaetsalFullscreen = (function(){
 </script>
 <script>
 window.HaetsalRuntimeGuard = (function(){
-  const APP_BUILD_NUMBER = 202612022350;
-  const APP_BUILD_LABEL = '20261202_2350';
+  const APP_BUILD_NUMBER = 202612032112;
+  const APP_BUILD_LABEL = '20261203_2112';
   const WRITE_SCHEMA_VERSION = 5;
   const IDLE_LIMIT_MS = 3 * 60 * 60 * 1000;
   const ACTIVITY_KEY = 'haetsalmaru_last_activity_at_v1';
@@ -11937,6 +11940,7 @@ window.HaetsalCloudStore = (function(){
   }
 
   function isUncertainWriteError(error){
+    if(error && error.transactionNotCommitted === true) return false;
     return /^(unavailable|firestore\/unavailable|deadline-exceeded|aborted|internal)$/.test(String(error && error.code || '')) || error && error.resultUnknown === true;
   }
 
@@ -11969,14 +11973,19 @@ window.HaetsalCloudStore = (function(){
     if(key === 'order' && previous && (previous.state === 'saving' || previous.state === 'unknown')){
       return returnResult ? Promise.resolve({ skipped:true, reason:'original-write-unconfirmed', actualAggregateWriteCompleted:false }) : clone(caches[key]);
     }
-    const nextValue = setCache(key, value, true);
+    if(opts.operationalControlTarget && !saveHandler){
+      const error = Object.assign(new Error('서버 저장 준비가 끝나지 않았습니다. 연결 상태를 확인한 뒤 다시 눌러주세요.'), { code:'failed-precondition' });
+      setSyncStatus(key, 'error', error.message, { source:'write', ...opts });
+      return returnResult ? Promise.reject(error) : clone(caches[key]);
+    }
+    const nextValue = opts.operationalControlTarget ? null : setCache(key, value, true);
     if(!saveHandler){
       pendingWrites[key] = { value:clone(nextValue), options:opts };
       setSyncStatus(key, 'pending', blockedKeys.has(key) ? '클라우드 연결 실패' : '연결 대기 중');
       return returnResult ? Promise.resolve({ skipped:true, actualAggregateWriteCompleted:false }) : clone(nextValue);
     }
     blockedKeys.delete(key);
-    const attempt = { options:{ attemptId:opts.attemptId || '', queueIdentity:opts.queueIdentity || '' }, state:'saving' };
+    const attempt = { options:{ attemptId:opts.attemptId || '', queueIdentity:opts.queueIdentity || '', ...(opts.operationalControlTarget ? { operationalControlTarget:opts.operationalControlTarget } : {}) }, state:'saving' };
     writeAttempts[key] = attempt;
     setSyncStatus(key, 'saving', '저장 중 ' + formatStatusTime(new Date()), { source:'write', ...attempt.options });
     const task = Promise.resolve().then(() => saveHandler(key, clone(nextValue), attempt.options)).then(result => {
@@ -12016,6 +12025,15 @@ window.HaetsalCloudStore = (function(){
       return false;
     }).finally(() => { attempt.verifying = false; flushPendingWrites(); });
     return attempt.promise;
+  }
+
+  async function waitForOrderSave(){
+    const previous = writeAttempts.order;
+    if(previous && previous.state === 'saving') await previous.promise.catch(() => {});
+    if(writeAttempts.order && writeAttempts.order.state === 'unknown') await reconcileOrderSave();
+    if(writeAttempts.order && ['saving','unknown'].includes(writeAttempts.order.state)){
+      throw new Error('이전 저장 결과를 확인 중입니다. 다시 연결한 뒤 원래 요청을 확인해주세요.');
+    }
   }
 
   function applyRemote(key, value, snapshotMetadata){
@@ -12074,6 +12092,7 @@ window.HaetsalCloudStore = (function(){
     saveOrderData: function(value, options){ return save('order', value, options); },
     saveOrderDataWithResult: function(value, options){ return save('order', value, { ...(options || {}), returnResult:true }); },
     reconcileOrderSave:reconcileOrderSave,
+    waitForOrderSave:waitForOrderSave,
     subscribeOrderData: function(listener){ return subscribe('order', listener); },
     getTumblerData: function(fallbackFactory){ return getCache('tumbler', fallbackFactory); },
     saveTumblerData: function(value, options){ return save('tumbler', value, options); },
@@ -22543,6 +22562,16 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
         refreshOrderSaveStatusChips();
         return;
       }
+      if(opts.operationalControlTarget){
+        if(!window.HaetsalCloudStore || typeof window.HaetsalCloudStore.saveOrderDataWithResult !== 'function'){
+          return Promise.reject(new Error('서버 연결을 확인한 뒤 다시 시도해주세요.'));
+        }
+        // The SDK merges this explicit intent into the current server document, using
+        // the same durable receipt and original-result verification as full backups.
+        return window.HaetsalCloudStore.saveOrderDataWithResult(null, {
+          attemptId:uid('operational-control'), operationalControlTarget:opts.operationalControlTarget
+        });
+      }
       const preserveAutomaticCoupons = isAutomaticCouponSafeSaveReason(reason);
       try{
         const menuCatalogProtection = protectMenuCatalogBeforeSave(state.sysSettings, reason);
@@ -22886,6 +22915,13 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
       const phase = status && status.phase ? status.phase : 'idle';
       const beforeState = state.saveState;
       const beforeText = state.saveStateText;
+      if(status && status.source === 'write' && status.operationalControlTarget){
+        orderFullBackupSaveInFlight = !['synced','error'].includes(phase);
+        state.saveState = phase === 'synced' ? 'saved' : (phase === 'error' ? 'error' : 'pending');
+        state.saveStateText = `영업 제어 · ${status.text || '서버 확인 중'}`;
+        if(!orderFullBackupSaveInFlight) flushDeferredOrderFullBackupSave('operational-control-finished');
+        return beforeState !== state.saveState || beforeText !== state.saveStateText;
+      }
       if(status && status.source === 'receive'){
         if(!lastOrderFullBackupAttemptId && !orderFullBackupSaveInFlight){
           state.saveState = phase === 'error' ? 'error' : 'pending';
@@ -27047,14 +27083,78 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
       render();
     }
 
+    const operationalControlPending = new Map();
+    let operationalControlSaveTail = Promise.resolve();
+
+    function operationalControlOwner(){
+      const user = window.firebaseAuthUser;
+      return user && !user.isAnonymous && ((state.appRole === 'ADMIN' && isFirebaseAdminVerified())
+        || (state.appRole === 'MANAGER' && isFirebaseManagerVerified()))
+        ? JSON.stringify([user.uid, state.appRole, state.userCouponHistoryGeneration]) : '';
+    }
+
+    function refreshOperationalControlFeedback(){
+      for(const [field, action] of [['isOrderSuspended','toggle-order-suspended'],['isDeliveryPaused','toggle-delivery-paused']]){
+        const pending = operationalControlPending.get(field);
+        const busy = !!pending;
+        const sameOwner = pending && pending.owner === operationalControlOwner();
+        for(const button of app.querySelectorAll(`button[data-action="${action}"]`)){
+          button.disabled = busy;
+          button.setAttribute('aria-busy', String(busy));
+          button.dataset.targetState = String(!state.sysSettings[field]);
+          button.className = `toggle-switch ${state.sysSettings[field] ? 'on red' : (field === 'isOrderSuspended' ? 'green' : 'blue')}`;
+          button.setAttribute('aria-label', `${field === 'isOrderSuspended' ? '주문접수' : '배달 서비스'} ${state.sysSettings[field] ? '재개' : '중단'}`);
+          const title = button.parentElement.querySelector('.toggle-title');
+          if(title) title.textContent = busy ? (sameOwner ? `${field === 'isOrderSuspended' ? '주문접수' : '배달 서비스'} ${pending.value ? '중단' : '재개'} 처리 중` : '이전 계정 저장 확인 중') : `${field === 'isOrderSuspended' ? '주문접수' : '배달 서비스'} ${state.sysSettings[field] ? '차단' : '정상'}`;
+        }
+      }
+    }
+
+    function renderOperationalControl(field, action, name){
+      const pending = operationalControlPending.get(field);
+      const busy = !!pending;
+      const sameOwner = pending && pending.owner === operationalControlOwner();
+      const paused = state.sysSettings[field] === true;
+      const title = busy ? (sameOwner ? `${name} ${pending.value ? '중단' : '재개'} 처리 중` : '이전 계정 저장 확인 중') : `${name} ${paused ? '차단' : '정상'}`;
+      return `<div class="toggle-card"><div class="toggle-title" role="status">${title}</div><button class="toggle-switch ${paused ? 'on red' : (field === 'isOrderSuspended' ? 'green' : 'blue')}" data-action="${action}" data-target-state="${!paused}" aria-label="${name} ${paused ? '재개' : '중단'}" aria-busy="${busy}" ${busy ? 'disabled' : ''}></button></div>`;
+    }
+
     function updateOperationalControlSettings(updates){
+      const fields = Object.keys(updates || {});
+      const field = fields[0], value = updates && updates[field], owner = operationalControlOwner();
+      if(fields.length !== 1 || !['isOrderSuspended','isDeliveryPaused'].includes(field) || typeof value !== 'boolean' || !owner) return;
+      if(operationalControlPending.has(field)){
+        if(operationalControlPending.get(field).owner !== owner) showMessage('이전 계정의 저장 결과를 확인 중입니다. 확인이 끝나면 다시 눌러주세요.');
+        return;
+      }
       if(orderMenuCatalogReceiveError){
         showMessage('메뉴 자료 확인이 필요해 운영 설정을 변경하지 못했습니다. 연결 상태를 확인한 뒤 다시 시도해주세요.');
         return;
       }
-      state.sysSettings = { ...state.sysSettings, ...updates, operationalControlUpdatedAt:new Date().toISOString() };
-      saveData({ reason:'operational-control', forceFullBackup:true });
-      render();
+      const pending = { owner, value };
+      operationalControlPending.set(field, pending);
+      refreshOperationalControlFeedback();
+      const task = operationalControlSaveTail.catch(() => {}).then(async () => {
+        // Let the immediate, field-local feedback paint before any storage work.
+        await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
+        if(owner !== operationalControlOwner()) throw new Error('계정 또는 권한이 바뀌어 영업 제어를 중단했습니다.');
+        if(navigator.onLine === false) throw new Error('연결이 끊겨 영업 상태를 저장하지 못했습니다. 연결 후 다시 시도해주세요.');
+        if(window.HaetsalCloudStore && window.HaetsalCloudStore.waitForOrderSave) await window.HaetsalCloudStore.waitForOrderSave();
+        if(owner !== operationalControlOwner()) throw new Error('계정 또는 권한이 바뀌어 영업 제어를 중단했습니다.');
+        const result = await saveData({ reason:'operational-control', operationalControlTarget:{ field, value } });
+        if(!result || !result.actualAggregateWriteCompleted) throw new Error('저장 결과가 미확정입니다. 다시 연결하여 원래 요청을 확인해주세요.');
+        if(owner === operationalControlOwner() && result.operationalControlSettings){
+          state.sysSettings = mergeSysSettingsWithMenuCatalogProtection(state.sysSettings, result.operationalControlSettings);
+        }
+      }).catch(error => {
+        if(owner === operationalControlOwner()) showMessage(`영업 제어 실패: ${error && error.message || error}`);
+      }).finally(() => {
+        if(operationalControlPending.get(field) === pending) operationalControlPending.delete(field);
+        refreshOperationalControlFeedback();
+        if(owner === operationalControlOwner()) renderAfterRemoteOrderSync('operational-control-finished');
+      });
+      operationalControlSaveTail = task;
+      return task;
     }
 
     function updateMenuCatalogSettings(catalog, extraUpdates = {}, auditMeta = {}){
@@ -34296,7 +34396,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
         result:'entered',
         busyCount:productionCompletionInteractionBusyOrderIds.size
       });
-      const trackProductionCompletionBusy = opts.forceFinal !== true;
+      const trackProductionCompletionBusy = true;
       if(trackProductionCompletionBusy && isProductionCompletionInteractionBusy(order.id)){
         observeTabletRuntime('observeCompletion', {
           action:'complete-order',
@@ -40976,6 +41076,11 @@ body.mobile-tablet-device .pos-keyboard-btn{
               dashboardTop = getDashboardScrollTop(dashboardOwner) + anchor.offset - Number(snapshot.dashboardAnchor.offset);
             }
             const restoredTop = restoreDashboardScrollTop(dashboardOwner, dashboardTop);
+            // Only this app-owned anchor restore may advance a stationary tap's scroll baseline.
+            if(typeof completionScrollGesture !== 'undefined' && completionScrollGesture && !completionScrollGesture.moved
+              && completionScrollGesture.startScrollTop === Number(snapshot.dashboardTop || 0)){
+              completionScrollGesture.startScrollTop = restoredTop;
+            }
             if(orderLifecycleScrollSnapshot === snapshot){
               snapshot.dashboardTop = restoredTop;
               snapshot.restoredOwner = dashboardOwner;
@@ -41965,7 +42070,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
       if(completionPending || completionNeedsCheck){
         completeAction = 'check-order-completion-status';
       }
-      const completeButtonLabel = completionNeedsCheck ? '상태확인' : (completionPending ? '반영확인중' : baseCompleteLabel);
+      const completeButtonLabel = completionInteractionBusy ? '처리 중' : (completionNeedsCheck ? '상태확인' : (completionPending ? '반영확인중' : baseCompleteLabel));
       const completionStatusHtml = completionRequestStatus ? `<div class="help-note" style="margin-top:4px;font-size:12px">${escapeHtml(order.completionRequestMessage || completeButtonLabel)}</div>` : '';
       return { completeAction, completeButtonLabel, completeButtonDisabled, completionStatusHtml };
     }
@@ -41979,27 +42084,41 @@ body.mobile-tablet-device .pos-keyboard-btn{
         String(order.id || ''), normalizeOrderProductionCycle(order.productionCycle),
         normalizeOrderStatusRevision(order.statusRevision), normalizeOrderStageRevision(order.stageRevision),
         String(order.status || ''), getOrderWorkStage(order), String(order.updatedAt || ''),
-        String(order.deliveryType || ''), Number(getOrderTotalQuantity(order) || 0)]);
+        String(order.deliveryType || ''), Number(getOrderTotalQuantity(order) || 0),
+        String(order.editedAt || ''), String(order.orderEditOperationId || '')]);
+    }
+
+    function completionActionKey(feedbackKey){
+      if(!feedbackKey) return '';
+      try{
+        const parts = JSON.parse(feedbackKey);
+        if(!Array.isArray(parts) || parts.length !== 18) return '';
+        const [view,tab,role,uid,generation,day,filter,id,cycle,statusRevision,stageRevision,status,stage,,deliveryType,quantity,editedAt,editOperationId] = parts;
+        // A received timestamp can change without changing the action the operator touched.
+        return JSON.stringify([view,tab,role,uid,generation,day,filter,id,cycle,statusRevision,stageRevision,status,stage,deliveryType,quantity,editedAt,editOperationId]);
+      }catch(error){ return ''; }
     }
 
     function refreshProductionCompletionFeedback(orderId, expectedKey){
       const id = String(orderId || '').trim();
       if(!expectedKey || !isProductionCompletionInteractionBusy(id) || !isDashboardView() || state.dashboardTab !== 'ORDERS'
         || state.editingOrderId || modalRoot.firstElementChild || isLoginModalInputActiveForRemoteRender()
-        || dashboardTouchInteraction != null || searchTermIsComposing || orderEntryInputIsComposing || orderEditInputIsComposing) return false;
+        || (dashboardTouchInteraction != null && completionScrollGesture != null) || searchTermIsComposing || orderEntryInputIsComposing || orderEditInputIsComposing) return false;
       const order = getOrderById(id);
-      if(!order || !['MEASURE_WAITING','PRODUCTION_WAITING'].includes(getOrderWorkStage(order))
+      if(!order || !['MEASURE_WAITING','PRODUCTION_WAITING','DELIVERY_WAITING','DELIVERING'].includes(getOrderWorkStage(order))
         || getProductionCompletionFeedbackKey(order) !== expectedKey) return false;
       const buttons = Array.from(app.querySelectorAll('.order-work-complete > button[data-order-id]'))
         .filter(button => String(button.dataset.orderId || '') === id);
       if(buttons.length !== 1) return false;
       const button = buttons[0], label = button.querySelector('.order-complete-label');
-      if(!label || button.dataset.completionFeedbackKey !== expectedKey) return false;
+      if(!label || completionActionKey(button.dataset.completionFeedbackKey) !== completionActionKey(expectedKey)) return false;
       const active = document.activeElement;
       if(active && active !== button && active !== document.body && active !== document.documentElement) return false;
       const notes = Array.from(button.parentElement.children).filter(node => node.classList.contains('help-note'));
       if(notes.length > 1) return false;
-      const control = getProductionCompletionControl(order);
+      const control = button.classList.contains('delivery-record-action-btn')
+        ? { completeAction:'check-order-completion-status', completeButtonDisabled:true, completeButtonLabel:'처리 중', completionStatusHtml:'' }
+        : getProductionCompletionControl(order);
       button.dataset.action = control.completeAction;
       button.disabled = control.completeButtonDisabled;
       label.textContent = control.completeButtonLabel;
@@ -42172,10 +42291,11 @@ body.mobile-tablet-device .pos-keyboard-btn{
       const receivedTime = formatDateTime(getOrderBusinessTimestamp(order) || orderTimestamp(order));
       const ready = isDeliveryDashboardOrderReady(order);
       const completionStatus = String(order.completionRequestStatus || '');
-      const completionBusy = completionStatus === 'pending' || completionStatus === 'retrying';
+      const interactionBusy = isProductionCompletionInteractionBusy(order.id);
+      const completionBusy = interactionBusy || completionStatus === 'pending' || completionStatus === 'retrying';
       const completionNeedsCheck = completionStatus === 'needs-check';
       const completeAction = completionNeedsCheck ? 'check-order-completion-status' : 'delivery-record-complete';
-      const completeLabel = completionNeedsCheck ? '상태확인' : (completionBusy ? '반영확인중' : '배달 완료');
+      const completeLabel = interactionBusy ? '처리 중' : (completionNeedsCheck ? '상태확인' : (completionBusy ? '반영확인중' : '배달 완료'));
       const deliveryLocation = String(order.deliveryLocation || '').trim();
       const deliveryLabel = `🚚 ${deliveryLocation ? escapeHtml(deliveryLocation) : '배달장소 확인 필요'}`;
       return `
@@ -42197,7 +42317,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
             </div>
           </div>
           <div class="order-work-complete">
-            <button class="btn btn-dark delivery-record-action-btn" data-action="${completeAction}" data-order-id="${escapeHtml(order.id)}" ${(!ready && !completionNeedsCheck) || completionBusy ? 'disabled' : ''}><span class="order-complete-count">총 ${totalQty}잔</span><span class="order-complete-label">${escapeHtml(completeLabel)}</span></button>
+            <button class="btn btn-dark delivery-record-action-btn" data-action="${completeAction}" data-order-id="${escapeHtml(order.id)}" data-completion-feedback-key="${escapeHtml(getProductionCompletionFeedbackKey(order))}" ${(!ready && !completionNeedsCheck) || completionBusy ? 'disabled' : ''}><span class="order-complete-count">총 ${totalQty}잔</span><span class="order-complete-label">${escapeHtml(completeLabel)}</span></button>
           </div>
         </div>
       `;
@@ -43514,14 +43634,8 @@ body.mobile-tablet-device .pos-keyboard-btn{
                   <div class="mini-card">
                     <h3>⚙️ 영업 제어</h3>
                     <div class="summary-mini">
-                      <div class="toggle-card">
-                        <div class="toggle-title">${state.sysSettings.isOrderSuspended ? '주문접수 차단' : '주문접수 정상'}</div>
-                        <button class="toggle-switch ${state.sysSettings.isOrderSuspended ? 'on red' : 'green'}" data-action="toggle-order-suspended" aria-label="${state.sysSettings.isOrderSuspended ? '주문접수 차단 상태' : '주문접수 정상 상태'}"></button>
-                      </div>
-                      <div class="toggle-card">
-                        <div class="toggle-title">${state.sysSettings.isDeliveryPaused ? '배달 서비스 차단' : '배달 서비스 정상'}</div>
-                        <button class="toggle-switch ${state.sysSettings.isDeliveryPaused ? 'on red' : 'blue'}" data-action="toggle-delivery-paused" aria-label="${state.sysSettings.isDeliveryPaused ? '배달 서비스 차단 상태' : '배달 서비스 정상 상태'}"></button>
-                      </div>
+                      ${renderOperationalControl('isOrderSuspended','toggle-order-suspended','주문접수')}
+                      ${renderOperationalControl('isDeliveryPaused','toggle-delivery-paused','배달 서비스')}
                       <div class="toggle-card">
                         <div class="toggle-title">지연 경고 시간</div>
                         <select id="warningTimeSelect" class="select" style="padding:10px;text-align:center;background:#fff">
@@ -46335,7 +46449,13 @@ body.mobile-tablet-device .pos-keyboard-btn{
       const scrollContainer = getCompletionGestureScrollContainer(gesture);
       const scrollChanged = getCompletionScrollTop(scrollContainer) !== gesture.startScrollTop;
       const releasedButton = getCompletionScrollGuardButton(document.elementFromPoint(Number(clientX || 0), Number(clientY || 0)));
-      gesture.retargeted = !gesture.button.isConnected || releasedButton !== gesture.button || gesture.action !== String(gesture.button.dataset.action || '') || gesture.orderId !== String(gesture.button.dataset.orderId || '');
+      const order = getOrderById(gesture.orderId);
+      const sameTarget = releasedButton && !releasedButton.disabled
+        && gesture.action === String(releasedButton.dataset.action || '')
+        && gesture.orderId === String(releasedButton.dataset.orderId || '')
+        && gesture.feedbackKey && completionActionKey(getProductionCompletionFeedbackKey(order)) === gesture.feedbackKey;
+      gesture.releaseButton = sameTarget ? releasedButton : null;
+      gesture.retargeted = !sameTarget;
       return gesture.moved || distance >= COMPLETION_SCROLL_GUARD_DISTANCE || scrollChanged || gesture.retargeted;
     }
 
@@ -46370,7 +46490,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
 
     function startCompletionPointerGesture(event){
       const btn = getCompletionScrollGuardButton(event.target);
-      if(!btn || event.isPrimary === false) return;
+      if(!btn || event.isPrimary === false || (event.button != null && event.button !== 0)) return;
       observeTabletRuntime('observeCompletion', {
         action:String(btn.dataset.action || ''),
         phase:'pointer-delegation',
@@ -46384,6 +46504,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
         button:btn,
         action:String(btn.dataset.action || ''),
         orderId:String(btn.dataset.orderId || ''),
+        feedbackKey:completionActionKey(String(btn.dataset.completionFeedbackKey || '')),
         startX:Number(event.clientX || 0),
         startY:Number(event.clientY || 0),
         startScrollTop:getCompletionScrollTop(scrollContainer),
@@ -46401,8 +46522,9 @@ body.mobile-tablet-device .pos-keyboard-btn{
     function endCompletionPointerGesture(event){
       const gesture = completionScrollGesture;
       if(!gesture || gesture.pointerId !== event.pointerId) return;
-      if(completionGestureMoved(gesture, event.clientX, event.clientY)) rememberCompletionBlockedClick(gesture);
+      const moved = completionGestureMoved(gesture, event.clientX, event.clientY);
       completionScrollGesture = null;
+      finishCompletionGesture(gesture, moved);
     }
 
     function cancelCompletionPointerGesture(event){
@@ -46440,6 +46562,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
         button:btn,
         action:String(btn.dataset.action || ''),
         orderId:String(btn.dataset.orderId || ''),
+        feedbackKey:completionActionKey(String(btn.dataset.completionFeedbackKey || '')),
         startX:Number(touch.clientX || 0),
         startY:Number(touch.clientY || 0),
         startScrollTop:getCompletionScrollTop(scrollContainer),
@@ -46460,8 +46583,19 @@ body.mobile-tablet-device .pos-keyboard-btn{
       const gesture = completionScrollGesture;
       if(!gesture || gesture.touchIdentifier == null) return;
       const touch = getTrackedCompletionTouch(event, gesture.touchIdentifier);
-      if(!touch || completionGestureMoved(gesture, touch.clientX, touch.clientY)) rememberCompletionBlockedClick(gesture);
+      const moved = !touch || completionGestureMoved(gesture, touch.clientX, touch.clientY);
       completionScrollGesture = null;
+      finishCompletionGesture(gesture, moved);
+    }
+
+    function finishCompletionGesture(gesture, moved){
+      if(moved){ rememberCompletionBlockedClick(gesture); return; }
+      if(gesture.releaseButton !== gesture.button){
+        // A replaced DOM node cannot receive the browser's original compatibility click.
+        // Dispatch once to the verified same business target, then consume that old click.
+        rememberCompletionBlockedClick(gesture);
+        gesture.releaseButton.click();
+      }
     }
 
     function cancelCompletionTouchGesture(){
@@ -47530,10 +47664,10 @@ body.mobile-tablet-device .pos-keyboard-btn{
         });
       }
       else if(action === 'toggle-order-suspended'){
-        updateOperationalControlSettings({ isOrderSuspended: !state.sysSettings.isOrderSuspended });
+        updateOperationalControlSettings({ isOrderSuspended: btn.dataset.targetState === 'true' });
       }
       else if(action === 'toggle-delivery-paused'){
-        updateOperationalControlSettings({ isDeliveryPaused: !state.sysSettings.isDeliveryPaused });
+        updateOperationalControlSettings({ isDeliveryPaused: btn.dataset.targetState === 'true' });
       }
       else if(action === 'run-operational-cleanup'){
         if(state.appRole !== 'ADMIN'){
@@ -53113,7 +53247,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/12.12.1/firebase-app.js";
   import { initializeAuth, getAuth, signInAnonymously, signInWithEmailAndPassword, signOut, onIdTokenChanged, setPersistence, browserSessionPersistence, getIdToken, getIdTokenResult } from "https://www.gstatic.com/firebasejs/12.12.1/firebase-auth.js";
-  import { getFirestore, doc, collection, onSnapshot, setDoc, getDoc, getDocFromServer, getDocs, getDocsFromServer, query, where, orderBy, limit, startAt, startAfter, documentId, runTransaction, serverTimestamp, writeBatch } from "https://www.gstatic.com/firebasejs/12.12.1/firebase-firestore.js";
+  import { getFirestore, doc, collection, onSnapshot, setDoc, getDoc, getDocFromServer, getDocs, getDocsFromServer, query, where, orderBy, limit, startAt, startAfter, documentId, runTransaction, serverTimestamp, writeBatch, FieldPath } from "https://www.gstatic.com/firebasejs/12.12.1/firebase-firestore.js";
 
   const firebaseConfig = {
     apiKey: "AIzaSyBfEwPirSANZ2s7CzRvlUeFDnYNxWITuew",
@@ -53814,7 +53948,11 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
     if(!snapshot.exists() || snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites || snapshot.data().clientWriteId !== receipt.clientWriteId){
       return { skipped:true, resultUnknown:true, actualAggregateWriteCompleted:false };
     }
-    return finishOrderBackupReceipt(receipt);
+    const settings = getPayloadData(snapshot.data()).sysSettings || {};
+    return { ...await finishOrderBackupReceipt(receipt), operationalControlSettings:{
+      isOrderSuspended:settings.isOrderSuspended === true, isDeliveryPaused:settings.isDeliveryPaused === true,
+      operationalControlUpdatedAt:settings.operationalControlUpdatedAt || ''
+    } };
   }
   const orderSafetyBackupRef = doc(db, 'haetsalCombinedApp', 'order_safety_backup');
   const orderLiveQueueRef = doc(db, 'haetsalCombinedApp', 'order_live_queue');
@@ -63016,6 +63154,72 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
     const quotaGuard = window.HaetsalFirestoreQuotaGuard;
     if((policyResult && policyResult.blocked)
       || (quotaGuard && typeof quotaGuard.isBlocked === 'function' && quotaGuard.isBlocked())) return;
+    async function writeOrderAggregateWithOperationalControl(ref, aggregatePayload, target, owner){
+      if(!target){
+        const mergeFields = [];
+        for(const key of Object.keys(aggregatePayload)){
+          if(key !== 'data'){ mergeFields.push(new FieldPath(key)); continue; }
+          for(const field of Object.keys(aggregatePayload.data || {})){
+            if(field !== 'sysSettings'){ mergeFields.push(new FieldPath('data',field)); continue; }
+            for(const setting of Object.keys(aggregatePayload.data.sysSettings || {})){
+              if(!['isOrderSuspended','isDeliveryPaused','operationalControlUpdatedAt'].includes(setting)) mergeFields.push(new FieldPath('data','sysSettings',setting));
+            }
+          }
+        }
+        // Keep ordinary backups in the existing SDK offline queue without replaying controls.
+        return setDoc(ref, aggregatePayload, { mergeFields });
+      }
+      for(let attempt = 0; attempt < 5; attempt += 1){
+      let writeProposed = false;
+      try{ return await runTransaction(db, async transaction => {
+        if(auth.currentUser !== owner || !owner || (target && owner.isAnonymous)
+          || (window.HaetsalRuntimeGuard && !window.HaetsalRuntimeGuard.canWrite('order-aggregate-transaction'))
+          || (window.HaetsalFirestoreQuotaGuard && window.HaetsalFirestoreQuotaGuard.isBlocked())){
+          throw Object.assign(new Error('저장 세션이 변경되었거나 정지되었습니다.'), { code:'permission-denied' });
+        }
+        if(target && (!['isOrderSuspended','isDeliveryPaused'].includes(target.field) || typeof target.value !== 'boolean'
+          || !((window.HaetsalAdminAuth && window.HaetsalAdminAuth.isVerified()) || (window.HaetsalManagerAuth && window.HaetsalManagerAuth.isVerified())))){
+          throw Object.assign(new Error('영업 제어 권한을 확인할 수 없습니다.'), { code:'permission-denied' });
+        }
+        const snapshot = await transaction.get(ref);
+        if(auth.currentUser !== owner
+          || (window.HaetsalRuntimeGuard && !window.HaetsalRuntimeGuard.canWrite('order-aggregate-before-commit'))
+          || (window.HaetsalFirestoreQuotaGuard && window.HaetsalFirestoreQuotaGuard.isBlocked())
+          || (target && !((window.HaetsalAdminAuth && window.HaetsalAdminAuth.isVerified()) || (window.HaetsalManagerAuth && window.HaetsalManagerAuth.isVerified())))){
+          throw Object.assign(new Error('저장 계정 또는 권한이 변경되었습니다.'), { code:'permission-denied' });
+        }
+        const currentData = snapshot.exists() ? getPayloadData(snapshot.data()) : null;
+        if(target && (!currentData || !currentData.sysSettings)){
+          throw Object.assign(new Error('서버의 기존 영업 설정을 확인할 수 없습니다.'), { code:'failed-precondition' });
+        }
+        const settings = { ...(aggregatePayload.data && aggregatePayload.data.sysSettings || {}) };
+        const currentSettings = currentData && currentData.sysSettings || {};
+        // A full backup must not replay stale operating switches from another screen.
+        for(const field of ['isOrderSuspended','isDeliveryPaused','operationalControlUpdatedAt']){
+          if(Object.prototype.hasOwnProperty.call(currentSettings, field)) settings[field] = currentSettings[field];
+        }
+        if(target){
+          settings[target.field] = target.value;
+          settings.operationalControlUpdatedAt = new Date(Math.max(Date.now(), (Date.parse(currentSettings.operationalControlUpdatedAt) || 0) + 1)).toISOString();
+        }
+        const data = target ? { ...currentData, sysSettings:{ ...currentSettings, ...settings } } : { ...aggregatePayload.data, sysSettings:settings };
+        const payload = target ? { ...buildPayload(data), clientWriteId:aggregatePayload.clientWriteId } : { ...aggregatePayload, data };
+        transaction.set(ref, payload);
+        writeProposed = true;
+        return { operationalControlSettings:{ isOrderSuspended:settings.isOrderSuspended === true, isDeliveryPaused:settings.isDeliveryPaused === true, operationalControlUpdatedAt:settings.operationalControlUpdatedAt || '' } };
+      }, { maxAttempts:1 }); }catch(error){
+        const code = String(error && error.code || '');
+        const aborted = ['aborted','firestore/aborted'].includes(code)
+          || (writeProposed && ['failed-precondition','firestore/failed-precondition'].includes(code));
+        // Retry only a definitively rejected single SDK attempt, using the same receipt.
+        // An uncertain ACK is never hidden by a later SDK retry's error.
+        if(aborted && attempt < 4) continue;
+        error.transactionNotCommitted = !writeProposed || aborted;
+        throw error;
+      }
+      }
+    }
+
     if(window.HaetsalCloudStore && window.HaetsalCloudStore.registerSaveHandler){
       window.HaetsalCloudStore.registerSaveHandler(async function(key, value, writeOptions){
         if(window.HaetsalRuntimeGuard && !window.HaetsalRuntimeGuard.canWrite('firestore-save-handler-' + String(key || ''))){
@@ -63029,6 +63233,8 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
         }
         if(key === 'order'){
           if(writeOptions && writeOptions.verifyOnly) return verifyPendingOrderBackup();
+          const saveOwner = auth.currentUser;
+          const operationalControlTarget = writeOptions && writeOptions.operationalControlTarget;
           const pendingWrite = await readPendingOrderBackup();
           if(pendingWrite) return Promise.resolve({ skipped:true, resultUnknown:true, reason:'original-write-unconfirmed' });
           const aggregatePayload = buildPayload(value);
@@ -63036,6 +63242,11 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
           aggregatePayload.clientWriteId = receipt.clientWriteId;
           let aggregateWriteStarted = false;
           try{
+          if(operationalControlTarget){
+            aggregateWriteStarted = true;
+            const result = await writeOrderAggregateWithOperationalControl(ref, aggregatePayload, operationalControlTarget, saveOwner);
+            return { ...await finishOrderBackupReceipt(receipt), ...result };
+          }
           if((window.HaetsalRuntimeGuard && !window.HaetsalRuntimeGuard.canWrite('order-backup-after-journal'))
             || (window.HaetsalFirestoreQuotaGuard && window.HaetsalFirestoreQuotaGuard.isBlocked())){
             throw Object.assign(new Error('Firestore write blocked by safety guard'), { code:'runtime-stopped' });
@@ -63093,11 +63304,11 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
                 throw Object.assign(new Error('Firestore write blocked by safety guard'), { code:'runtime-stopped' });
               }
               aggregateWriteStarted = true;
-              return setDoc(ref, aggregatePayload);
+              return writeOrderAggregateWithOperationalControl(ref, aggregatePayload, null, saveOwner);
             })
             .then(() => finishOrderBackupReceipt(receipt));
           }catch(error){
-            if(!aggregateWriteStarted || ['permission-denied', 'unauthenticated', 'failed-precondition', 'invalid-argument', 'runtime-stopped', 'resource-exhausted'].includes(error && error.code)){
+            if(!aggregateWriteStarted || error && error.transactionNotCommitted === true || ['permission-denied', 'unauthenticated', 'failed-precondition', 'invalid-argument', 'runtime-stopped', 'resource-exhausted'].includes(error && error.code)){
               const status = await updateOrderBackupJournal('reject', receipt);
               if(status.confirmed) return finishOrderBackupReceipt(receipt);
             }else if(/^(unavailable|firestore\/unavailable|deadline-exceeded|aborted|internal)$/.test(String(error && error.code || ''))){
