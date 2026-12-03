@@ -42,3 +42,5 @@ jobs:
         run: node .github/scripts/test_coupon_grant.cjs
       - name: Check tablet order cup display and item selection
         run: node .github/scripts/test_tablet_order_editor.cjs
+      - name: Check completion first touch and explicit operating targets
+        run: node .github/scripts/test_first_touch.cjs
