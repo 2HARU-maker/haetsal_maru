@@ -11512,8 +11512,8 @@ window.HaetsalFullscreen = (function(){
 </script>
 <script>
 window.HaetsalRuntimeGuard = (function(){
-  const APP_BUILD_NUMBER = 202612032112;
-  const APP_BUILD_LABEL = '20261203_2112';
+  const APP_BUILD_NUMBER = 202612072000;
+  const APP_BUILD_LABEL = '20261207_2000';
   const WRITE_SCHEMA_VERSION = 5;
   const IDLE_LIMIT_MS = 3 * 60 * 60 * 1000;
   const ACTIVITY_KEY = 'haetsalmaru_last_activity_at_v1';
@@ -53162,11 +53162,17 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
   }
 
   function shouldStartPull(event){
-    if(refreshing) return false;
+    if(refreshing || isActiveOrderDashboard()) return false;
     if(!event.touches || event.touches.length !== 1) return false;
     if(isFormTarget(event.target)) return false;
     if(hasOpenModal()) return false;
     return isAtTop(event.target);
+  }
+  function isActiveOrderDashboard(){
+    const state = window.OrderModule && window.OrderModule.state;
+    if(getActiveRoute() !== 'order' || !state) return false;
+    return state.dashboardTab === 'ORDERS'
+      && (state.currentView === 'ADMIN_DASHBOARD' || state.currentView === 'MANAGER_DASHBOARD');
   }
 
   document.addEventListener('touchstart', function(event){
@@ -53178,7 +53184,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
 
   document.addEventListener('touchmove', function(event){
     if(!tracking || refreshing || !event.touches || event.touches.length !== 1) return;
-    if(!isAtTop(event.target)){
+    if(isActiveOrderDashboard() || !isAtTop(event.target)){
       tracking = false;
       pullDistance = 0;
       hideIndicator();
@@ -53203,12 +53209,25 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
   document.addEventListener('touchend', function(){
     if(!tracking) return;
     tracking = false;
+    if(isActiveOrderDashboard()){
+      pullDistance = 0;
+      hideIndicator();
+      return;
+    }
 
     if(pullDistance >= THRESHOLD && !refreshing){
       refreshing = true;
       setIndicator(pullDistance, true, true);
       saveLastViewSnapshot();
-      setTimeout(function(){ location.reload(); }, 180);
+      setTimeout(function(){
+        if(isActiveOrderDashboard()){
+          refreshing = false;
+          pullDistance = 0;
+          hideIndicator();
+          return;
+        }
+        location.reload();
+      }, 180);
     }else{
       pullDistance = 0;
       hideIndicator();
