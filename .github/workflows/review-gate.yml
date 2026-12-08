@@ -44,5 +44,7 @@ jobs:
         run: node .github/scripts/test_tablet_order_editor.cjs
       - name: Check completion first touch and explicit operating targets
         run: node .github/scripts/test_first_touch.cjs
+      - name: Check measurement busy and independently verified order updates
+        run: node .github/scripts/test_completion_receive.cjs
       - name: Check work scroll and delayed restoration ownership
         run: node .github/scripts/test_view_restore.cjs
