@@ -25,6 +25,7 @@ context.isOperatorDashboardViewForArchiveAuto=()=>false;context.renderModals=()=
 // This model exercises full-render restoration; native DOM patching is checked in the browser.
 context.patchDashboardOrdersView=()=>false;context.dashboardOrdersRenderKey=()=>'';context.renderedDashboardOrdersKey='';
 context.prepareDashboardOrderCards=()=>{};context.rememberDashboardOrderCards=()=>{};
+context.preserveRemoteOrderEditModalId='';
 context.getOrderDelayClockScope=()=>'';context.stopOrderDelayClock=()=>{};context.syncOrderDelayClock=()=>{};context.orderDelayRenderedScope='';
 vm.createContext(context);
 vm.runInContext(`let orderLifecycleScrollSnapshot=null,lastDashboardScrollSnapshot=null,orderScrollRestoreGeneration=0,orderLifecycleRenderQueued=false,orderLifecycleRenderGeneration=0,dashboardTouchInteraction=null,dashboardTouchScrollObserved=false,dashboardTouchRenderDeferred=false,dashboardTouchRenderFlushTimer=null,adminUserSearchRemoteRenderPending=false,preserveOrderScrollOnNextRender=false,preserveOrderEditModalScrollOnNextRender=false,orderEditModalScrollSnapshot=null,deferredOrderSearchRemoteRender=false,adminUserSearchIsComposing=false;\n${options.scrollCode || scroll}\n${render}\nthis.inspect=()=>({top:getDashboardScrollTop(getDashboardScrollOwner()),active:dashboardTouchInteraction,deferred:dashboardTouchRenderDeferred,lifecycle:orderLifecycleScrollSnapshot&&orderLifecycleScrollSnapshot.dashboardTop});`,context);
@@ -33,6 +34,13 @@ return {ctx:context,emit(type,target=cardTarget,extra={}){for(const fn of listen
 
 const results=[];
 function check(name,fn){fn();results.push({name,result:'PASS_CODE_MODEL'});}
+check('background render keeps attached edit focus and does not schedule a stale caret restore',()=>{
+ const h=setup();let focusRestores=0,modalScrollRestores=0;h.ctx.state.editingOrderId='synthetic-edit';h.ctx.preserveRemoteOrderEditModalId='synthetic-edit';
+ h.ctx.modalRoot.querySelector=()=>({});h.ctx.isOrderEditInputFocusedForRemoteRender=()=>true;h.ctx.captureOrderFocusSnapshot=()=>({field:'editOrderMemo',selectionStart:3});
+ h.ctx.restoreOrderFocusSnapshot=()=>{focusRestores++;};h.ctx.restoreOrderEditModalScrollPosition=()=>{modalScrollRestores++;};h.ctx.render();
+ assert.equal(focusRestores,0);assert.equal(modalScrollRestores,0);assert.equal(h.ctx.preserveRemoteOrderEditModalId,'');
+ h.ctx.render();assert.equal(focusRestores,1);assert.equal(modalScrollRestores,1);
+});
 check('touch render defers until release and restores latest scroll',()=>{
  const h=setup();h.scroll(600);h.touchStart();h.ctx.render();assert.equal(h.replacements(),0);h.scroll(900);h.touchEnd();h.advance(119);assert.equal(h.replacements(),0);h.advance(1);assert.equal(h.replacements(),1);assert.equal(h.ctx.inspect().top,900);
 });
