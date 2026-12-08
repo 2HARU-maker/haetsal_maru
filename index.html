@@ -11512,8 +11512,8 @@ window.HaetsalFullscreen = (function(){
 </script>
 <script>
 window.HaetsalRuntimeGuard = (function(){
-  const APP_BUILD_NUMBER = 202612072000;
-  const APP_BUILD_LABEL = '20261207_2000';
+  const APP_BUILD_NUMBER = 202612082000;
+  const APP_BUILD_LABEL = '20261208_2000';
   const WRITE_SCHEMA_VERSION = 5;
   const IDLE_LIMIT_MS = 3 * 60 * 60 * 1000;
   const ACTIVITY_KEY = 'haetsalmaru_last_activity_at_v1';
@@ -33082,6 +33082,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
     async function handleCheckOrderCompletionStatus(orderId){
       const order = getOrderById(orderId);
       if(!order) return;
+      const baseOrder = safeJsonClone(order);
       await hydrateCompletionRequestQueueFromCloud();
       const latestOrder = getOrderById(orderId) || order;
       let request = findCompletionRequestForOrder(latestOrder);
@@ -33098,7 +33099,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
         }
         if(!request){
           if(recovery && recovery.order && !isOrderClosedStatus(recovery.order)){
-            applyOrderStageTransactionToState(recovery.order, 'order-completion-recovery-blocked-check');
+            applyOrderStageTransactionToState(recovery.order, 'order-completion-recovery-blocked-check', baseOrder);
           }
           markCompletionRequestOnLocalOrder(orderId, 'needs-check', '상태 확인 필요');
           requestOrderLifecycleRender();
@@ -33112,7 +33113,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
         return;
       }
       if(verified && verified.order && !isOrderClosedStatus(verified.order)){
-        applyOrderStageTransactionToState(verified.order, 'order-completion-status-open-check');
+        applyOrderStageTransactionToState(verified.order, 'order-completion-status-open-check', baseOrder);
       }
       const verifiedStatus = String((verified && verified.status) || '');
       const canClearStaleRequest = verified && verified.order && !isOrderClosedStatus(verified.order)
@@ -33983,7 +33984,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
       });
     }
 
-    function applyOrderStageTransactionToState(order, sourceLabel){
+    function applyOrderStageTransactionToState(order, sourceLabel, baseOrder){
       if(!order || !String(order.id || '').trim()) return null;
       const stagedOrder = safeJsonClone(order);
       stagedOrder.status = getNormalizedOrderStatus(stagedOrder);
@@ -33995,6 +33996,23 @@ body.mobile-tablet-device .pos-keyboard-btn{
       const index = state.orders.findIndex(row => row && row.id === stagedOrder.id);
       let applied = null;
       if(index >= 0){
+        const current = state.orders[index];
+        const editKey = value => JSON.stringify([String(value && value.editedAt || ''), String(value && value.orderEditOperationId || '')]);
+        if(baseOrder && editKey(current) !== editKey(baseOrder) && editKey(current) !== editKey(stagedOrder)) return current;
+        const currentCycle = normalizeOrderProductionCycle(current.productionCycle);
+        const incomingCycle = normalizeOrderProductionCycle(stagedOrder.productionCycle);
+        const currentRevision = normalizeOrderStatusRevision(current.statusRevision);
+        const incomingRevision = normalizeOrderStatusRevision(stagedOrder.statusRevision);
+        const currentStageRevision = normalizeOrderStageRevision(current.stageRevision);
+        const sameLifecycle = incomingCycle === currentCycle && incomingRevision === currentRevision;
+        // An older ACK must not replace a newer state already received from another device.
+        if(incomingCycle < currentCycle
+          || (incomingCycle === currentCycle && incomingRevision < currentRevision)
+          || (sameLifecycle && stagedOrder.stageRevision < currentStageRevision)
+          || (sameLifecycle && stagedOrder.stageRevision === currentStageRevision
+            && getOrderLiveQueueTimestamp(stagedOrder) < getOrderLiveQueueTimestamp(current))){
+          return current;
+        }
         state.orders[index] = { ...state.orders[index], ...stagedOrder };
         applied = state.orders[index];
       }else{
@@ -34121,6 +34139,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
         lastError:''
       });
       const order = getOrderById(activeRequest.orderId);
+      const requestOrder = order ? safeJsonClone(order) : { id:activeRequest.orderId };
       try{
         const result = await window.HaetsalLiveOrderDocs.updateStage({
           orderId:activeRequest.orderId,
@@ -34129,11 +34148,11 @@ body.mobile-tablet-device .pos-keyboard-btn{
           baseStageRevision:activeRequest.stageRevision,
           productionCompleted:activeRequest.productionCompleted === true,
           actor:getCurrentActorLabel(),
-          order:order ? safeJsonClone(order) : { id:activeRequest.orderId }
+          order:requestOrder
         });
         const resultStatus = String((result && result.status) || '');
         if(result && result.order){
-          applyOrderStageTransactionToState(result.order, resultStatus || 'order-stage-retry');
+          applyOrderStageTransactionToState(result.order, resultStatus || 'order-stage-retry', requestOrder);
         }
         if(result && (result.ok || resultStatus === 'stage-updated' || resultStatus === 'already-stage' || resultStatus === 'already-advanced')){
           removeOrderStageTransitionRequest(activeRequest);
@@ -34218,6 +34237,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
       const opts = options || {};
       const order = getOrderById(orderId);
       if(!order) return;
+      const requestOrder = safeJsonClone(order);
       const diagnosticAction = String(opts.diagnosticAction || '');
       if(diagnosticAction){
         observeTabletRuntime('observeCompletion', {
@@ -34281,7 +34301,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
           baseStageRevision:lifecycleBase.stageRevision,
           productionCompleted:lifecycleBase.productionCompleted === true,
           actor:getCurrentActorLabel(),
-          order:safeJsonClone(order)
+          order:requestOrder
         });
         const resultStatus = String((result && result.status) || '');
         if(diagnosticAction){
@@ -34294,7 +34314,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
           });
         }
         if(result && result.order){
-          applyOrderStageTransactionToState(result.order, resultStatus || 'order-stage-transaction');
+          applyOrderStageTransactionToState(result.order, resultStatus || 'order-stage-transaction', requestOrder);
         }
         if(result && (result.ok || resultStatus === 'stage-updated' || resultStatus === 'already-stage' || resultStatus === 'already-advanced')){
           removeOrderStageTransitionRequest(lifecycleBase);
@@ -34342,7 +34362,10 @@ body.mobile-tablet-device .pos-keyboard-btn{
     }
 
     function handleMeasureCompleteOrder(orderId){
-      return handleOrderStageTransition(orderId, 'PRODUCTION_WAITING', '', '계량완료');
+      return handleOrderStageTransition(orderId, 'PRODUCTION_WAITING', '', '계량완료', {
+        immediateProductionCompletionFeedback:true,
+        diagnosticAction:'measure-complete-order'
+      });
     }
 
     function handleDeliveryProductionCompleteOrder(orderId){
@@ -63815,6 +63838,20 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
     async function filterIncomingOrdersByCloudGuards(values, options){
       const opts = options && typeof options === 'object' ? options : {};
       const rows = Array.isArray(values) ? values : [];
+      let verifiedBatch = [];
+      let publishVerified = null;
+      const notifyVerified = value => {
+        verifiedBatch.push(value);
+        if(!publishVerified){
+          publishVerified = Promise.resolve().then(() => {
+            const batch = verifiedBatch;
+            verifiedBatch = [];
+            publishVerified = null;
+            return opts.onVerified(batch);
+          });
+        }
+        return publishVerified;
+      };
       const pending = rows.map(value => {
         const order = value && value.order && typeof value.order === 'object' ? value.order : value;
         if(!order || typeof order !== 'object') return { value:null, verification:null, orderId:'' };
@@ -63830,6 +63867,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
         const checked = await Promise.all(pending.map(async item => {
           if(!item.value) return null;
           const guardResult = await item.verification;
+          if(guardResult === true && typeof opts.onVerified === 'function') await notifyVerified(item.value);
           return guardResult === false ? null : item.value;
         }));
         return checked.filter(Boolean);
@@ -64278,6 +64316,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
             const belongsToCurrentDate = !!(window.OrderModule
               && typeof window.OrderModule.isOrderForBusinessDate === 'function'
               && window.OrderModule.isOrderForBusinessDate(changeOrder, businessDate));
+            const writeSignature = getLiveOrderDocumentWriteSignature(payload.data);
             if(belongsToCurrentDate && orderId && change.doc.metadata
               && change.doc.metadata.fromCache === false && change.doc.metadata.hasPendingWrites === false){
               latestOrderLifecycles.set(orderId, {
@@ -64285,6 +64324,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
                 statusRevision:changeOrder.statusRevision,
                 stageRevision:changeOrder.stageRevision,
                 closed:isClosedLiveOrderPayload(payload.data),
+                writeSignature,
                 sequence:currentSnapshotSequence
               });
             }
@@ -64304,7 +64344,6 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
             }else if(!belongsToCurrentDate){
               return;
             }
-            const writeSignature = getLiveOrderDocumentWriteSignature(payload.data);
             const signature = writeSignature ? `${change.type === 'removed' ? 'removed' : 'present'}:${writeSignature}` : '';
             if(verifiedRowsOnly && signature && appliedLiveOrderSignatures.get(orderId)?.signature === signature) return;
             if(signature) changedOrderSignatures.set(orderId, signature);
@@ -64391,6 +64430,26 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
             restoreProof.partial = snapshot.size >= LIVE_OPEN_ORDER_QUERY_LIMIT;
             publishRestoreSnapshot(restoreProof, serverAuthorityComplete, restoreProof.partial ? 'live-order-list-partial' : '');
           };
+          const applyVerifiedOrders = verifiedOrders => {
+            if(!restoreProof.isCurrent() || isScopedRealtimeGuardBlocked()) return;
+            const unappliedOrders = getUnappliedOrders(verifiedOrders).filter(value => {
+              const id = String((value.order || value).id || value.orderId || '').trim();
+              const latest = latestOrderLifecycles.get(id);
+              return !latest || latest.sequence <= currentSnapshotSequence
+                || latest.writeSignature === getLiveOrderDocumentWriteSignature(value);
+            });
+            if(!unappliedOrders.length) return;
+            if(currentSnapshotSequence !== snapshotSequence){
+              if(window.HaetsalOrderLiveQueue && typeof window.HaetsalOrderLiveQueue.receiveSupersededLiveOrderDocs === 'function'){
+                const result = window.HaetsalOrderLiveQueue.receiveSupersededLiveOrderDocs(unappliedOrders, '이전 알림의 주문별 상태 반영', { ...snapshotMetadata, latestOrderLifecycles, statisticsScope, statisticsOrders:statisticsOrders(unappliedOrders) });
+                const eligibleIds = new Set(result && result.eligibleOrderIds || []);
+                rememberAppliedOrders(unappliedOrders.filter(value => eligibleIds.has(String((value.order || value).id || value.orderId || '').trim())));
+              }
+              return;
+            }
+            window.HaetsalOrderLiveQueue.receiveLiveOrderDocs(unappliedOrders, '확인된 주문별 실시간 상태', { ...snapshotMetadata, hasPendingWrites:false, statisticsScope, statisticsOrders:statisticsOrders(unappliedOrders) });
+            rememberAppliedOrders(unappliedOrders);
+          };
           if(changedLiveOrders.length && window.HaetsalOrderLiveQueue && typeof window.HaetsalOrderLiveQueue.receiveLiveOrderDocs === 'function'){
             if(window.OrderModule && typeof window.OrderModule.setCurrentDayLiveOrderAuthority === 'function'){
               const verifyingIds = changedLiveOrders.filter(value => !isClosedLiveOrderPayload(value))
@@ -64398,17 +64457,14 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
               window.OrderModule.setCurrentDayLiveOrderAuthority(businessDate, verifyingIds, false, { retainConfirmed:true, status:'verifying' });
             }
             replayServerSnapshot = true;
-            return filterIncomingOrdersByCloudGuards(changedLiveOrders, { liveQueryGeneration:guardVerificationGeneration }).then(verifiedOrders => {
-              if(stopped || businessDate !== getCurrentManagerBusinessDateKey() || currentQueryGeneration !== queryGeneration || (scopeInstance && scopeInstance.released)) return;
+            return filterIncomingOrdersByCloudGuards(changedLiveOrders, {
+              liveQueryGeneration:guardVerificationGeneration,
+              // Each row has its own completed checks; list authority still waits for all rows.
+              onVerified:applyVerifiedOrders
+            }).then(verifiedOrders => {
+              if(!restoreProof.isCurrent() || isScopedRealtimeGuardBlocked()) return;
               if(currentSnapshotSequence !== snapshotSequence){
-                if(window.HaetsalOrderLiveQueue && typeof window.HaetsalOrderLiveQueue.receiveSupersededLiveOrderDocs === 'function'){
-                  const unappliedOrders = getUnappliedOrders(verifiedOrders);
-                  if(unappliedOrders.length){
-                    const result = window.HaetsalOrderLiveQueue.receiveSupersededLiveOrderDocs(unappliedOrders, '이전 알림의 주문별 상태 반영', { ...snapshotMetadata, latestOrderLifecycles, statisticsScope, statisticsOrders:statisticsOrders(unappliedOrders) });
-                    const eligibleIds = new Set(result && result.eligibleOrderIds || []);
-                    rememberAppliedOrders(unappliedOrders.filter(value => eligibleIds.has(String((value.order || value).id || value.orderId || '').trim())));
-                  }
-                }
+                applyVerifiedOrders(verifiedOrders);
                 return;
               }
               replayServerSnapshot = verifiedRowsOnly;
