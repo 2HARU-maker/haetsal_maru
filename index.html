@@ -11512,8 +11512,8 @@ window.HaetsalFullscreen = (function(){
 </script>
 <script>
 window.HaetsalRuntimeGuard = (function(){
-  const APP_BUILD_NUMBER = 202612090015;
-  const APP_BUILD_LABEL = '20261209_0015';
+  const APP_BUILD_NUMBER = 202612090255;
+  const APP_BUILD_LABEL = '20261209_0255';
   const WRITE_SCHEMA_VERSION = 5;
   const IDLE_LIMIT_MS = 3 * 60 * 60 * 1000;
   const ACTIVITY_KEY = 'haetsalmaru_last_activity_at_v1';
@@ -33932,9 +33932,11 @@ body.mobile-tablet-device .pos-keyboard-btn{
         order:safeJsonClone(order),
         user:item.user && typeof item.user === 'object' ? safeJsonClone(item.user) : null,
         couponHistory:Array.isArray(item.couponHistory) ? safeJsonClone(item.couponHistory).filter(Boolean) : [],
+        couponMutation:item.couponMutation && typeof item.couponMutation === 'object' ? safeJsonClone(item.couponMutation) : null,
         reason:String(item.reason || 'order-cancelled'),
         liveSaved:item.liveSaved === true,
         documentSaved:item.documentSaved === true,
+        deliverySaved:item.deliverySaved === true,
         status:status === 'needs-check' ? 'needs-check' : 'pending',
         lastError:String(item.lastError || ''),
         lastErrorCode:String(item.lastErrorCode || ''),
@@ -33973,12 +33975,13 @@ body.mobile-tablet-device .pos-keyboard-btn{
       }
     }
 
-    function enqueueCancelledFollowupSave(order, user, couponHistoryRecord, reason){
+    function enqueueCancelledFollowupSave(order, user, couponHistoryRecord, reason, options){
       const item = normalizeCancelledFollowupQueueItem({
         orderId:order && order.id,
         order,
         user,
         couponHistory:couponHistoryRecord ? [couponHistoryRecord] : [],
+        couponMutation:options && options.couponMutation || null,
         reason:reason || 'order-cancelled',
         liveSaved:false,
         documentSaved:false,
@@ -33988,11 +33991,11 @@ body.mobile-tablet-device .pos-keyboard-btn{
       if(!item) return;
       const currentQueue = readCancelledFollowupQueueLocal();
       const existingItem = currentQueue.find(row => row.orderId === item.orderId);
-      if(existingItem && existingItem.status === 'needs-check'
-        && Number(existingItem.order && existingItem.order.productionCycle || 0) === Number(item.order && item.order.productionCycle || 0)
-        && Number(existingItem.order && existingItem.order.statusRevision || 0) === Number(item.order && item.order.statusRevision || 0)
-        && String(existingItem.order && existingItem.order.cancelledAt || '') === String(item.order && item.order.cancelledAt || '')){
-        return;
+      if(existingItem){
+        if(String(existingItem.order.couponBalanceOperationId || '') !== String(item.order.couponBalanceOperationId || '')) return existingItem;
+        if(String(existingItem.order.cancelledAt || '') !== String(item.order.cancelledAt || '')) return existingItem;
+        // The first payload, receipt balances and mutation remain the original retry intent.
+        return updateCancelledFollowupSaveState(item.orderId, { order:safeJsonClone(order), status:'pending' });
       }
       const queue = currentQueue.filter(row => row.orderId !== item.orderId);
       queue.push(item);
@@ -34021,79 +34024,113 @@ body.mobile-tablet-device .pos-keyboard-btn{
       writeCancelledFollowupQueueLocal(nextQueue);
     }
 
-    function applyCancelledFollowupSnapshotToState(item){
-      const normalized = normalizeCancelledFollowupQueueItem(item);
-      if(!normalized) return null;
-      const order = applyCompletedFollowupOrderToState(normalized.order);
-      if(normalized.user && normalized.user.id){
-        if(!Array.isArray(state.users)) state.users = [];
-        const userIndex = state.users.findIndex(row => row && row.id === normalized.user.id);
-        if(userIndex >= 0){
-          const existing = state.users[userIndex];
-          const existingStamp = String((existing && existing.couponsUpdatedAt) || '');
-          const nextStamp = String(normalized.user.couponsUpdatedAt || '');
-          if(!existingStamp || !nextStamp || existingStamp <= nextStamp){
-            state.users[userIndex] = { ...existing, ...safeJsonClone(normalized.user) };
+    const cancelledFollowupInFlight = new Set();
+    const cancelledRequestInFlight = new Set();
+
+    function updateCancelledFollowupBusyButtons(orderId, busy){
+      document.querySelectorAll('[data-action="retry-cancelled-followup"]').forEach(button => {
+        if(String(button.dataset.orderId || '') !== String(orderId || '')) return;
+        button.disabled = !!busy;
+        button.textContent = busy ? '확인 중' : '원래 취소 확인';
+      });
+    }
+
+    function renderCancelledFollowupNotice(){
+      const queue = readCancelledFollowupQueueLocal();
+      if(!queue.length) return '';
+      return `<div class="help-note" role="status"><strong>취소 결과·배달 기록 확인 대기 ${queue.length}건</strong>
+        <div>서버의 원래 취소 결과를 먼저 확인합니다. 미확정 항목을 새로 환불하지 않습니다.</div>
+        ${queue.map(item => {
+          const busy = cancelledRequestInFlight.has(item.orderId) || cancelledFollowupInFlight.has(item.orderId);
+          return `<div>접수 #${escapeHtml(item.orderNumber || '미확인')} · ${item.status === 'needs-check' ? '확인 필요' : '결과 확인 대기'}
+            <button class="btn btn-outline" data-action="retry-cancelled-followup" data-order-id="${escapeHtml(item.orderId)}" ${busy ? 'disabled' : ''}>${busy ? '확인 중' : '원래 취소 확인'}</button></div>`;
+        }).join('')}</div>`;
+    }
+
+    async function reconcileCancelledFollowup(item, options){
+      const opts = options || {};
+      if(cancelledFollowupInFlight.has(item.orderId) || (cancelledRequestInFlight.has(item.orderId) && !opts.fromConfirmation)) return;
+      cancelledFollowupInFlight.add(item.orderId);
+      updateCancelledFollowupBusyButtons(item.orderId, true);
+      let api = null, sessionKey = '';
+      try{
+        api = window.HaetsalDeliveryRecords;
+        if(!api || typeof api.reconcileCancellation !== 'function') return;
+        sessionKey = typeof api.getSessionKey === 'function' ? api.getSessionKey() : '';
+        if(!sessionKey) return { waitingForOperator:true };
+        const originalRecord = item.couponHistory[0] || null;
+        const request = { order:safeJsonClone(item.order), couponRecord:originalRecord };
+        let checked = await api.reconcileCancellation(request);
+        if(api.getSessionKey() !== sessionKey) return { sessionChanged:true };
+        if(checked && checked.ok !== true && (checked.originalConfirmed || checked.originalRejected)){
+          addAuditLog('ORDER_CANCELLED_FOLLOWUP_SUPERSEDED', { orderId:item.orderId,
+            operationId:String(item.order.couponBalanceOperationId || ''), originalCycle:item.order.productionCycle,
+            currentCycle:checked.order && checked.order.productionCycle, documentSaved:item.documentSaved,
+            originalOutcome:checked.originalRejected ? 'not-applied' : 'confirmed-current-order-advanced' });
+          removeCancelledFollowupSave(item.orderId);
+          return { ...checked, currentChanged:true, rejectionConfirmed:!!checked.originalRejected };
+        }
+        if(checked && checked.ok !== true && checked.currentMatchesIntentBase && opts.retryOriginal && item.couponMutation && originalRecord){
+          const result = await saveOrderLiveDocumentWithRetry(safeJsonClone(item.order), 'order-cancelled', {
+            couponMutation:safeJsonClone(item.couponMutation), couponRecord:safeJsonClone(originalRecord)
+          });
+          if(api.getSessionKey() !== sessionKey) return { sessionChanged:true };
+          if(result && result.rejectionConfirmed){
+            removeCancelledFollowupSave(item.orderId);
+            return { ...result, currentChanged:true };
           }
-        }else{
-          state.users.push(safeJsonClone(normalized.user));
+          if(result && result.saved) checked = await api.reconcileCancellation(request);
+          if(api.getSessionKey() !== sessionKey) return { sessionChanged:true };
+        }
+        if(!checked || checked.ok !== true){
+          updateCancelledFollowupSaveState(item.orderId, { status:checked && checked.currentMatchesIntentBase ? 'pending' : 'needs-check', lastError:String(checked && checked.status || 'original-cancellation-unconfirmed') });
+          return checked;
+        }
+        // Apply only the checked server order, and never restore an old wallet snapshot.
+        const order = applyOrderStageTransactionToState(checked.order, 'cancelled-followup-confirmed');
+        if(!order || getNormalizedOrderStatus(order) !== 'CANCELLED'
+          || normalizeOrderProductionCycle(order.productionCycle) !== normalizeOrderProductionCycle(checked.order.productionCycle)
+          || String(order.couponBalanceOperationId || '') !== String(checked.order.couponBalanceOperationId || '')
+          || String(order.cancelledAt || '') !== String(checked.order.cancelledAt || '')){
+          updateCancelledFollowupSaveState(item.orderId, { status:'needs-check', lastError:'local-order-advanced' });
+          return;
+        }
+        if(checked.record) setLocalDeliveryRecord(checked.record);
+        else state.deliveryRecords = (Array.isArray(state.deliveryRecords) ? state.deliveryRecords : []).filter(record => String(record.orderId || '') !== item.orderId);
+        if(checked.couponRecord) rememberCommittedCouponHistoryRecord(checked.couponRecord);
+        if(window.HaetsalRealtimeScope) window.HaetsalRealtimeScope.sync();
+        if(!order.tumblerCancelCheck) prepareOrderTumblerCancelCheck(order);
+        rememberClosedOrderLiveGuard(order, 'cancelled-followup-confirmed');
+        pruneClosedOrderFromLocalLiveSources(order, 'cancelled-followup-confirmed');
+        const documentResult = item.documentSaved ? { saved:true } : await saveCompletedOrderDocument(order, 'cancelled-followup-confirmed', { requireCloud:false, force:true });
+        if(api.getSessionKey() !== sessionKey) return { sessionChanged:true };
+        const documentSaved = !!(documentResult && documentResult.saved);
+        updateCancelledFollowupSaveState(item.orderId, { order:safeJsonClone(order), liveSaved:true, deliverySaved:true, documentSaved });
+        saveData({ reason:'cancelled-followup-restored', allowFullBackup:false, skipLiveOrderPersistence:true });
+        if(documentSaved){
+          removeCancelledFollowupSave(item.orderId);
+        }
+        renderAfterRemoteOrderSync(false);
+        return checked;
+      }catch(error){
+        updateCancelledFollowupSaveState(item.orderId, {
+          ...(isFirestorePermissionDeniedError(error) && api && api.getSessionKey() === sessionKey && sessionKey ? { status:'needs-check' } : {}),
+          ...getCompletedFollowupFailureRecord(error, isFirestorePermissionDeniedError(error) ? 'permission-denied' : 'delivery-reconcile-failed')
+        });
+        console.error('cancelled followup reconciliation failed', error);
+      }finally{
+        cancelledFollowupInFlight.delete(item.orderId);
+        updateCancelledFollowupBusyButtons(item.orderId, cancelledRequestInFlight.has(item.orderId));
+        if(api && sessionKey && api.getSessionKey() && api.getSessionKey() !== sessionKey){
+          window.setTimeout(retryCancelledFollowupQueue, 0);
         }
       }
-      if(normalized.couponHistory.length){
-        state.couponHistory = mergeCouponHistoryRecords(state.couponHistory, normalized.couponHistory);
-      }
-      return order;
     }
 
     function retryCancelledFollowupQueue(){
       const queue = readCancelledFollowupQueueLocal().filter(item => item.status !== 'needs-check');
       if(!queue.length) return;
-      queue.forEach(item => {
-        const order = applyCancelledFollowupSnapshotToState(item);
-        if(!order){
-          removeCancelledFollowupSave(item.orderId);
-          return;
-        }
-        rememberClosedOrderLiveGuard(order, 'cancelled-followup-restore');
-        pruneClosedOrderFromLocalLiveSources(order, 'cancelled-followup-restore-local-prune');
-        const livePromise = item.liveSaved
-          ? Promise.resolve({ saved:true, skipped:true })
-          : saveOrderLiveDocumentWithRetry(order, 'cancelled-followup-restore');
-        const documentPromise = item.documentSaved
-          ? Promise.resolve({ saved:true, skipped:true })
-          : saveCompletedOrderDocument(order, 'cancelled-followup-restore', { requireCloud:false, force:true });
-        Promise.all([livePromise, documentPromise]).then(results => {
-          const liveResult = results[0] && typeof results[0] === 'object' ? results[0] : null;
-          const documentResult = results[1] && typeof results[1] === 'object' ? results[1] : null;
-          const liveSaved = item.liveSaved || !!(liveResult && liveResult.saved);
-          const documentSaved = item.documentSaved || !!(documentResult && documentResult.saved);
-          const permissionError = liveResult && liveResult.permissionDenied
-            ? { code:String(liveResult.errorCode || 'permission-denied'), message:String(liveResult.errorMessage || 'Missing or insufficient permissions.') }
-            : (documentResult && isFirestorePermissionDeniedError(documentResult.error) ? documentResult.error : null);
-          if(permissionError){
-            updateCancelledFollowupSaveState(item.orderId, {
-              liveSaved,
-              documentSaved,
-              status:'needs-check',
-              ...getCompletedFollowupFailureRecord(permissionError, 'permission-denied')
-            });
-            return;
-          }
-          updateCancelledFollowupSaveState(item.orderId, { liveSaved, documentSaved });
-          if(liveSaved && documentSaved){
-            saveData({ reason:'cancelled-followup-restored', allowFullBackup:false });
-            removeCancelledFollowupSave(item.orderId);
-          }
-        }).catch(error => {
-          if(isFirestorePermissionDeniedError(error)){
-            updateCancelledFollowupSaveState(item.orderId, {
-              status:'needs-check',
-              ...getCompletedFollowupFailureRecord(error, 'permission-denied')
-            });
-          }
-          console.error('cancelled followup queue retry failed', error);
-        });
-      });
+      queue.forEach(item => { reconcileCancelledFollowup(item); });
     }
 
     function applyOrderStageTransactionToState(order, sourceLabel, baseOrder){
@@ -34623,8 +34660,25 @@ body.mobile-tablet-device .pos-keyboard-btn{
     }
 
     async function handleCancelOrder(orderId, userId, qty, reason){
-      const order = getOrderById(orderId);
-      if(!order) return;
+      const requestKey = String(orderId || '');
+      if(cancelledRequestInFlight.has(requestKey)) return;
+      cancelledRequestInFlight.add(requestKey);
+      updateCancelledFollowupBusyButtons(requestKey, true);
+      try{
+      const pendingIntent = readCancelledFollowupQueueLocal().find(item => item.orderId === requestKey);
+      if(pendingIntent){
+        const checked = await reconcileCancelledFollowup(pendingIntent, { fromConfirmation:true, retryOriginal:true });
+        if(checked && checked.sessionChanged) return;
+        showMessage(checked && checked.ok ? '원래 취소와 배달 기록을 확인했습니다.'
+          : checked && checked.rejectionConfirmed ? '원래 요청이 현재 상태에서는 적용되지 않았습니다. 최신 주문·쿠폰을 확인한 뒤 다시 취소해주세요.'
+          : checked && checked.currentChanged ? '원래 취소가 확인됐습니다. 현재 회차를 확인한 뒤 다음 작업을 진행해주세요.'
+          : checked && checked.waitingForOperator ? '원래 취소 결과는 관리자·매니저 권한을 확인한 뒤 대조합니다.'
+          : '원래 취소 결과를 확인 중입니다. 새 환불 요청은 만들지 않았습니다.');
+        return;
+      }
+      const currentOrder = getOrderById(orderId);
+      if(!currentOrder) return;
+      let order = safeJsonClone(currentOrder);
       const user = getUserById(userId);
       if(!user){
         showMessage('사용자를 찾을 수 없습니다.');
@@ -34634,7 +34688,8 @@ body.mobile-tablet-device .pos-keyboard-btn{
       if(!couponBalancePrepared) return;
       const refundQty = Number(getOrderCouponCost(order) || 0);
       const cancelledAt = new Date().toISOString();
-      const couponBalanceOperationId = `order-cancel:${String(order.id || '')}`;
+      const cancellationIntentId = `${String(order.id || '')}_${normalizeOrderProductionCycle(order.productionCycle)}_${normalizeOrderStatusRevision(order.statusRevision)}`;
+      const couponBalanceOperationId = `order-cancel:${cancellationIntentId}`;
       const originalOrder = JSON.parse(JSON.stringify(order));
       order.status = 'CANCELLED';
       order.processedAt = cancelledAt;
@@ -34658,7 +34713,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
       order.lastRecalcRunId = String(couponBalancePrepared.expectedLastRecalcRunId || '');
 
       const preparedRefundHistoryRecord = recordManualCouponHistory(user, 'COUPON_ORDER_REFUND', refundQty, Number(couponBalancePrepared.currentCoupons || 0), order.refundAfterCoupons, {
-        id:`coupon_order_refund_${String(order.id || '')}`,
+        id:`coupon_order_refund_${cancellationIntentId}`,
         timestamp:cancelledAt,
         reason:order.cancelReason ? '주문 취소 환불: ' + order.cancelReason : '주문 취소 환불',
         orderId:order.id,
@@ -34666,7 +34721,10 @@ body.mobile-tablet-device .pos-keyboard-btn{
         source:'order-cancelled',
         prepareOnly:true
       });
-      const cancelledLiveSaveResult = await saveOrderLiveDocumentWithRetry(order, 'order-cancelled', {
+      order.refundHistoryId = String(preparedRefundHistoryRecord && preparedRefundHistoryRecord.id || '');
+      order.refundHistoryType = String(preparedRefundHistoryRecord && preparedRefundHistoryRecord.type || 'COUPON_ORDER_REFUND');
+      order.refundHistorySource = String(preparedRefundHistoryRecord && preparedRefundHistoryRecord.source || 'order-cancelled');
+      const cancellationOptions = {
         couponMutation:{
           userId:String(user.id || ''),
           expectedCoupons:Number(couponBalancePrepared.currentCoupons || 0),
@@ -34678,13 +34736,35 @@ body.mobile-tablet-device .pos-keyboard-btn{
           operationId:couponBalanceOperationId
         },
         couponRecord:preparedRefundHistoryRecord
-      });
-      if(!cancelledLiveSaveResult || cancelledLiveSaveResult.saved !== true){
-        Object.keys(order).forEach(key => delete order[key]);
-        Object.assign(order, originalOrder);
-        showMessage('주문 취소 저장에 실패하여 쿠폰을 변경하지 않았습니다.');
+      };
+      enqueueCancelledFollowupSave(order, user, preparedRefundHistoryRecord, 'order-cancelled', cancellationOptions);
+      if(!readCancelledFollowupQueueLocal().some(item => item.orderId === requestKey && item.couponMutation
+        && String(item.order.cancelledAt || '') === cancelledAt)){
+        showMessage('취소 결과를 보호할 기기 기록을 저장하지 못했습니다. 취소 요청을 보내지 않았습니다.');
         return;
       }
+      const cancelledLiveSaveResult = await saveOrderLiveDocumentWithRetry(order, 'order-cancelled', cancellationOptions);
+      if(!cancelledLiveSaveResult || cancelledLiveSaveResult.saved !== true){
+        if(cancelledLiveSaveResult && cancelledLiveSaveResult.rejectionConfirmed){
+          if(cancelledLiveSaveResult.order) applyOrderStageTransactionToState(cancelledLiveSaveResult.order, 'cancellation-rejected-current-order');
+          removeCancelledFollowupSave(orderId);
+          render();
+          showMessage('주문 또는 쿠폰의 최신 상태가 달라졌습니다. 현재 내용을 확인한 뒤 다시 취소해주세요.');
+          return;
+        }
+        retryCancelledFollowupQueue();
+        render();
+        showMessage('주문 취소 결과가 아직 확인되지 않았습니다. 원래 취소 결과를 확인합니다. 다시 환불하지 않습니다.');
+        return;
+      }
+      const confirmedOrder = cancelledLiveSaveResult.order || order;
+      Object.assign(order, confirmedOrder);
+      const appliedCancellation = applyOrderStageTransactionToState(order, 'order-cancelled-confirmed', originalOrder);
+      const appliedOriginalCancellation = appliedCancellation && getNormalizedOrderStatus(appliedCancellation) === 'CANCELLED'
+        && normalizeOrderProductionCycle(appliedCancellation.productionCycle) === normalizeOrderProductionCycle(order.productionCycle)
+        && String(appliedCancellation.couponBalanceOperationId || '') === String(order.couponBalanceOperationId || '')
+        && String(appliedCancellation.cancelledAt || '') === String(order.cancelledAt || '');
+      if(appliedOriginalCancellation) order = appliedCancellation;
       if(cancelledLiveSaveResult.couponUser) applyAuthoritativeCouponUser(user, cancelledLiveSaveResult.couponUser);
       else{
         user.coupons = order.refundAfterCoupons;
@@ -34694,10 +34774,6 @@ body.mobile-tablet-device .pos-keyboard-btn{
       }
       applyAuthoritativeSharedCouponData(cancelledLiveSaveResult);
       user.updatedAt = cancelledAt;
-      order.remainingCoupons = Number(user.coupons || 0);
-      order.refundAfterCoupons = Number(user.coupons || 0);
-      order.couponBalanceVersion = getCouponBalanceVersion(user);
-      order.lastRecalcRunId = String(user.lastRecalcRunId || '');
 
       let refundHistoryRecord = rememberCommittedCouponHistoryRecord(cancelledLiveSaveResult.couponRecord || preparedRefundHistoryRecord);
       if(refundHistoryRecord){
@@ -34705,11 +34781,14 @@ body.mobile-tablet-device .pos-keyboard-btn{
         order.refundHistoryType = String(refundHistoryRecord.type || 'COUPON_ORDER_REFUND');
         order.refundHistorySource = String(refundHistoryRecord.source || 'order-cancelled');
       }
-      rememberClosedOrderLiveGuard(order, 'order-cancelled');
-      pruneClosedOrderFromLocalLiveSources(order, 'order-cancelled-local-prune');
-      cancelDeliveryRecordForOrder(order, 'order-cancelled-delivery-record');
-      prepareOrderTumblerCancelCheck(order);
+      if(appliedOriginalCancellation){
+        rememberClosedOrderLiveGuard(order, 'order-cancelled');
+        pruneClosedOrderFromLocalLiveSources(order, 'order-cancelled-local-prune');
+        if(!order.tumblerCancelCheck) prepareOrderTumblerCancelCheck(order);
+      }
       enqueueCancelledFollowupSave(order, user, refundHistoryRecord, 'order-cancelled');
+      updateCancelledFollowupSaveState(order.id, { liveSaved:true });
+      retryCancelledFollowupQueue();
       markImportantFullBackupPending('order-cancelled');
       addAuditLog('ORDER_CANCELLED', {
         userId: order.userId,
@@ -34725,7 +34804,8 @@ body.mobile-tablet-device .pos-keyboard-btn{
         .then(result => {
           const documentSaved = !!(result && result.saved);
           updateCancelledFollowupSaveState(order.id, { liveSaved:true, documentSaved });
-          if(documentSaved) removeCancelledFollowupSave(order.id);
+          const pending = readCancelledFollowupQueueLocal().find(item => item.orderId === order.id);
+          if(documentSaved && pending && pending.deliverySaved) removeCancelledFollowupSave(order.id);
         })
         .catch(error => {
           console.error('order cancelled followup save failed', error);
@@ -34741,6 +34821,11 @@ body.mobile-tablet-device .pos-keyboard-btn{
       }
       render();
       showMessage('주문이 취소되었습니다.');
+      }finally{
+        cancelledRequestInFlight.delete(requestKey);
+        updateCancelledFollowupBusyButtons(requestKey, cancelledFollowupInFlight.has(requestKey));
+        retryCancelledFollowupQueue();
+      }
     }
 
     function openCancelOrderModal(orderId){
@@ -43793,7 +43878,8 @@ body.mobile-tablet-device .pos-keyboard-btn{
                 </div>
 
                 <div class="main-col">
-                  ${renderHistoricalCompletionPanel()}
+                ${renderCancelledFollowupNotice()}
+                ${renderHistoricalCompletionPanel()}
                   ${isCarryoverOrderAuthorized() && activeOrderFilter !== 'DELIVERY' ? renderCarryoverOrderRecoverySection() : ''}
                   <div class="main-card">
                     <div class="section-head order-queue-head">
@@ -48083,6 +48169,11 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       else if(action === 'uncomplete-order'){
         handleReopenCompletedOrder(btn.dataset.orderId);
       }
+      else if(action === 'retry-cancelled-followup'){
+        const item = readCancelledFollowupQueueLocal().find(row => row.orderId === String(btn.dataset.orderId || ''));
+        if(item) handleCancelOrder(item.orderId, item.order.userId, item.order.quantity, item.order.cancelReason || '');
+        else render();
+      }
       else if(action === 'cancel-order'){
         openCancelOrderModal(btn.dataset.orderId);
       }
@@ -48743,6 +48834,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       syncDelayClock:syncOrderDelayClock,
       refreshFromShared,
     resumeDeferredFullBackupAfterReconnect:flushDeferredOrderFullBackupSave,
+    retryCancelledFollowups:retryCancelledFollowupQueue,
       // Cloud truth is independent of local carryover detach provenance.
       canAcceptCloudOrder:isServerSafeOpenOrder,
       canAcceptCarryoverProductionOrder:function(order){
@@ -53520,6 +53612,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
     const uid = String(user.uid || '');
     verifiedAdminUid = admin ? uid : '';
     verifiedManagerUid = manager ? uid : '';
+    resumeCancelledFollowupsAfterVerification();
     restrictUnverifiedOperatorViews();
     if(window.HaetsalRealtimeScope){
       window.HaetsalRealtimeScope.sync();
@@ -53910,6 +54003,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       }
       connectionState = 'ready';
       connectionError = '';
+      resumeCancelledFollowupsAfterVerification();
       const health = window.HaetsalRealtimeScope && window.HaetsalRealtimeScope.getRecoveryState ? window.HaetsalRealtimeScope.getRecoveryState() : null;
       if(health && health.healthy && !health.unauthenticated && !isOriginalOrderSaveUnknown()){ connectionAttempt = 0; connectionRecoveryEpochs = 0; connectionAuthRefreshGeneration = -1; }
       return true;
@@ -55160,7 +55254,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
 
   function isOrderCancelledLiveReason(reason){
     const text = String(reason || '');
-    return text === 'order-cancelled' || text === 'cancelled-followup-restore';
+    return /^(order-cancelled|cancelled-followup-restore)(-retry-\d+)?$/.test(text);
   }
 
   function isCompletionManagedLiveReason(reason){
@@ -55185,6 +55279,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       statusUpdatedAt,
       updatedAt:now,
       order:{
+        ...sourceOrder,
         id:orderId,
         status:'CANCELLED',
         isOpen:false,
@@ -55348,26 +55443,63 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       const couponSnapshot = couponEntry ? await transaction.get(couponEntry.eventRef) : null;
       const existing = snapshot.exists() ? snapshot.data() : {};
       const existingOrder = snapshot.exists() ? getOfficialLiveOrderFromData(existing) : null;
+      const existingData = getPayloadData(existing);
+      const requestedOrder = finalPayload.data && finalPayload.data.order || finalPayload.order || {};
+      if(!existingOrder) return { saved:false, status:'missing-live-order', needsCheck:true };
+      const liveCycle = normalizeLifecycleCycle(existingOrder.productionCycle || existingData.productionCycle);
+      if(liveCycle !== normalizeLifecycleCycle(requestedOrder.productionCycle)){
+        return { saved:false, status:'cycle-mismatch', needsCheck:true, rejectionConfirmed:!!(couponSnapshot && !couponSnapshot.exists()), order:existingOrder };
+      }
+      if(!couponMutation){
+        // A follow-up verifies the original cancellation; it must never cancel a reopened order.
+        return { saved:normalizeLiveOrderStatus(existingOrder.status, existingOrder.deliveryType) === 'CANCELLED',
+          status:'original-cancellation-checked', order:existingOrder };
+      }
       const operationId = String(couponMutation && couponMutation.operationId || '');
-      if(couponMutation && existingOrder && operationId && String(existingOrder.couponBalanceOperationId || '') === operationId){
+      if(couponMutation && existingOrder && operationId && String(existingOrder.couponBalanceOperationId || '') === operationId
+        && normalizeLiveOrderStatus(existingOrder.status, existingOrder.deliveryType) === 'CANCELLED'){
         if(!sharedSnapshot || !sharedSnapshot.exists()) throw new Error('서버 사용자 명단 문서를 찾을 수 없습니다.');
         if(!couponSnapshot || !couponSnapshot.exists()) throw new Error('주문 취소 환불 잔액은 반영되었지만 대응 기록이 없습니다.');
         const couponRecord = assertCouponEventServerRecordMatches(couponEntry.finalPayload, couponSnapshot);
         const sharedData = unwrapCouponRecalcDocData(sharedSnapshot);
         return {
           idempotent:true,
+          saved:true,
+          order:existingOrder,
           couponUser:getCouponRecalcSharedUserFromData(sharedData, couponMutation.userId),
           sharedData,
           couponRecord
         };
       }
+      if(normalizeLiveOrderStatus(existingOrder.status, existingOrder.deliveryType) === 'CANCELLED'
+        || normalizeLifecycleRevision(existingOrder.statusRevision || existingData.statusRevision) !== normalizeLifecycleRevision(requestedOrder.statusRevision)){
+        return { saved:false, status:'status-revision-mismatch', needsCheck:true, rejectionConfirmed:!!(couponSnapshot && !couponSnapshot.exists()), order:existingOrder };
+      }
+      if(normalizeLiveOrderStageRevision(existingOrder.stageRevision || existingData.stageRevision) !== normalizeLiveOrderStageRevision(requestedOrder.stageRevision)
+        || String(existingOrder.editedAt || '') !== String(requestedOrder.editedAt || '')
+        || String(existingOrder.orderEditOperationId || '') !== String(requestedOrder.orderEditOperationId || '')
+        || getOrderEditCouponCost(existingOrder) !== Number(requestedOrder.refundQuantity)){
+        return { saved:false, status:'order-changed', needsCheck:true, rejectionConfirmed:!!(couponSnapshot && !couponSnapshot.exists()), order:existingOrder };
+      }
       if(couponSnapshot && couponSnapshot.exists()) throw new Error('주문 취소 전 동일한 쿠폰 환불 기록이 이미 존재합니다.');
       let couponPrepared = null;
       if(couponMutation){
         if(!sharedSnapshot || !sharedSnapshot.exists()) throw new Error('서버 사용자 명단 문서를 찾을 수 없습니다.');
-        couponPrepared = prepareVersionedCouponMutation(unwrapCouponRecalcDocData(sharedSnapshot), couponMutation);
+        const sharedData = unwrapCouponRecalcDocData(sharedSnapshot);
+        const currentCouponUser = getCouponRecalcSharedUserFromData(sharedData, couponMutation.userId);
+        if(currentCouponUser && Number.isInteger(couponMutation.expectedVersion)
+          && normalizeCouponBalanceVersionValue(currentCouponUser.couponBalanceVersion) !== couponMutation.expectedVersion){
+          return { saved:false, status:'coupon-base-changed', rejectionConfirmed:true, order:existingOrder };
+        }
+        couponPrepared = prepareVersionedCouponMutation(sharedData, couponMutation);
       }
-      const built = buildPayloadWithServerOrderTimes(finalPayload, 'updated');
+      const cancelledOrder = { ...existingOrder, productionCycle:liveCycle };
+      ['status','isOpen','statusUpdatedAt','updatedAt','cancelledAt','cancelReason','processedAt','processedBy','cancelledBy','cancelledClientSessionId',
+        'refundQuantity','refundBeforeCoupons','refundAfterCoupons','refundHistoryId','refundHistoryType','refundHistorySource',
+        'remainingCoupons','couponsUpdatedAt','couponBalanceOperationId','couponBalanceVersion','lastRecalcRunId'].forEach(field => {
+        if(Object.prototype.hasOwnProperty.call(requestedOrder, field)) cancelledOrder[field] = requestedOrder[field];
+      });
+      const built = buildPayloadWithServerOrderTimes({ ...finalPayload, order:cancelledOrder }, 'updated');
       if(couponPrepared){
         Object.assign(built.data.order, {
           remainingCoupons:couponPrepared.nextUser.coupons,
@@ -55376,7 +55508,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
           lastRecalcRunId:couponPrepared.nextUser.lastRecalcRunId
         });
       }
-      if(!existing.orderCancelledAtServer){
+      {
         built.orderProcessedAtServer = serverTimestamp();
         built.orderCancelledAtServer = serverTimestamp();
         built.orderStatusUpdatedAtServer = serverTimestamp();
@@ -55391,13 +55523,15 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       }
       return {
         idempotent:false,
+        saved:true,
+        order:{ ...existingOrder, ...built.data.order },
         couponUser:couponPrepared ? couponPrepared.nextUser : null,
         sharedData:couponPrepared ? couponPrepared.nextSharedData : null,
         couponRecord:couponEntry ? { ...couponEntry.finalPayload, cloudStored:true } : null
       };
     });
-    rememberLiveOrderDocumentWriteSignature(finalPayload);
-    return { saved:true, orderId:String(orderId), ...(transactionResult || {}) };
+    if(transactionResult && transactionResult.saved && couponMutation && !transactionResult.idempotent) rememberLiveOrderDocumentWriteSignature(finalPayload);
+    return { orderId:String(orderId), ...(transactionResult || {}) };
   }
 
   function getOrderEditCouponCost(order){
@@ -57257,10 +57391,83 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
     return { ok:true, count:rows.length };
   }
 
+  function getCancelledFollowupSessionKey(){
+    if((window.HaetsalRuntimeGuard && window.HaetsalRuntimeGuard.isStopped && window.HaetsalRuntimeGuard.isStopped())
+      || (window.HaetsalFirestoreQuotaGuard && window.HaetsalFirestoreQuotaGuard.isBlocked && window.HaetsalFirestoreQuotaGuard.isBlocked())) return '';
+    const user = auth.currentUser, uid = String(user && user.uid || '');
+    return user && !user.isAnonymous && uid && (verifiedAdminUid === uid || verifiedManagerUid === uid)
+      ? uid + ':' + operatorAuthGeneration : '';
+  }
+
+  function resumeCancelledFollowupsAfterVerification(){
+    const sessionKey = getCancelledFollowupSessionKey();
+    if(!sessionKey || !window.HaetsalDeliveryRecords || !window.OrderModule || !window.OrderModule.retryCancelledFollowups) return;
+    window.setTimeout(() => {
+      if(sessionKey === getCancelledFollowupSessionKey()) window.OrderModule.retryCancelledFollowups();
+    }, 0);
+  }
+
+  async function reconcileCancelledDeliveryByTransaction(request){
+    const expected = request && request.order;
+    const orderId = String(expected && expected.id || '').trim();
+    if(!orderId) return { ok:false, status:'missing-original-cancellation', needsCheck:true };
+    await firebaseReadyPromise;
+    const couponEntry = request.couponRecord ? prepareCouponEventCloudEntry(request.couponRecord, { reason:'original-cancellation-result-check' }) : null;
+    return runTransaction(db, async transaction => {
+      const liveSnapshot = await transaction.get(getLiveOrderRef(orderId));
+      const deliveryRef = getDeliveryRecordRef(orderId);
+      const deliverySnapshot = await transaction.get(deliveryRef);
+      const couponSnapshot = couponEntry ? await transaction.get(couponEntry.eventRef) : null;
+      const couponRecord = couponSnapshot && couponSnapshot.exists() ? assertCouponEventServerRecordMatches(couponEntry.finalPayload, couponSnapshot) : null;
+      if(!liveSnapshot.exists()) return { ok:false, status:'missing-live-order', needsCheck:true };
+      const raw = liveSnapshot.data(), liveData = getPayloadData(raw), official = getOfficialLiveOrderFromData(raw);
+      const cycle = normalizeLifecycleCycle(official.productionCycle || liveData.productionCycle);
+      const order = { ...official, productionCycle:cycle };
+      const sameOperation = !!String(expected.couponBalanceOperationId || '')
+        && String(order.couponBalanceOperationId || '') === String(expected.couponBalanceOperationId || '');
+      const matches = cycle === normalizeLifecycleCycle(expected.productionCycle)
+        && normalizeLiveOrderStatus(order.status, order.deliveryType) === 'CANCELLED'
+        && (String(order.cancelledAt || '') === String(expected.cancelledAt || '') || (sameOperation && !!couponRecord))
+        && String(order.couponBalanceOperationId || '') === String(expected.couponBalanceOperationId || '');
+      if(!matches){
+        const currentMatchesIntentBase = cycle === normalizeLifecycleCycle(expected.productionCycle)
+          && !['CANCELLED','PICKUP_DONE','DELIVERY_DONE'].includes(normalizeLiveOrderStatus(order.status, order.deliveryType))
+          && normalizeLifecycleRevision(order.statusRevision || liveData.statusRevision) === normalizeLifecycleRevision(expected.statusRevision)
+          && normalizeLiveOrderStageRevision(order.stageRevision || liveData.stageRevision) === normalizeLiveOrderStageRevision(expected.stageRevision)
+          && String(order.editedAt || '') === String(expected.editedAt || '')
+          && String(order.orderEditOperationId || '') === String(expected.orderEditOperationId || '')
+          && getOrderEditCouponCost(order) === Number(expected.refundQuantity);
+        const monotonicBaseAdvanced = cycle > normalizeLifecycleCycle(expected.productionCycle)
+          || (cycle === normalizeLifecycleCycle(expected.productionCycle) && (
+            normalizeLifecycleRevision(order.statusRevision || liveData.statusRevision) > normalizeLifecycleRevision(expected.statusRevision)
+            || normalizeLiveOrderStageRevision(order.stageRevision || liveData.stageRevision) > normalizeLiveOrderStageRevision(expected.stageRevision)
+            || (!!String(order.orderEditOperationId || '') && String(order.orderEditOperationId) !== String(expected.orderEditOperationId || ''))));
+        const originalRejected = !!(couponSnapshot && !couponSnapshot.exists() && monotonicBaseAdvanced);
+        return { ok:false, status:'original-cancellation-mismatch', needsCheck:!currentMatchesIntentBase && !originalRejected, originalConfirmed:!!couponRecord, originalRejected,
+          currentMatchesIntentBase, order, couponRecord };
+      }
+      if(!deliverySnapshot.exists()){
+        return { ok:true, status:'no-delivery-record-required', order, record:null, couponRecord };
+      }
+      const record = normalizeDeliveryRecordCloudPayload(getPayloadData(deliverySnapshot.data()));
+      if(!record || record.orderId !== orderId) return { ok:false, status:'invalid-delivery-record', needsCheck:true, order };
+      if(record.status === 'CANCELLED') return { ok:true, status:'already-cancelled', order, record, couponRecord };
+      const cancelled = { ...record, status:'CANCELLED', cancelledAt:String(order.cancelledAt || ''),
+        cancelledBy:String(order.cancelledBy || order.processedBy || ''), reason:'order-cancelled-delivery-reconciled', updatedAt:new Date().toISOString() };
+      const payload = buildPayload(cancelled);
+      payload.updatedAtServer = serverTimestamp();
+      transaction.set(deliveryRef, payload, { merge:true });
+      return { ok:true, status:'delivery-cancelled-reconciled', order, record:cancelled, couponRecord };
+    });
+  }
+
   window.HaetsalDeliveryRecords = {
     saveRecord: saveDeliveryRecordDocument,
-    saveRecords: saveDeliveryRecordDocuments
+    saveRecords: saveDeliveryRecordDocuments,
+    reconcileCancellation: reconcileCancelledDeliveryByTransaction,
+    getSessionKey: getCancelledFollowupSessionKey
   };
+  resumeCancelledFollowupsAfterVerification();
 
   function makeClosedOrderGuardDocId(orderId){
     const safeId = String(orderId || '')
