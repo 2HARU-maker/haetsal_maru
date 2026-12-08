@@ -11512,8 +11512,8 @@ window.HaetsalFullscreen = (function(){
 </script>
 <script>
 window.HaetsalRuntimeGuard = (function(){
-  const APP_BUILD_NUMBER = 202612082000;
-  const APP_BUILD_LABEL = '20261208_2000';
+  const APP_BUILD_NUMBER = 202612090015;
+  const APP_BUILD_LABEL = '20261209_0015';
   const WRITE_SCHEMA_VERSION = 5;
   const IDLE_LIMIT_MS = 3 * 60 * 60 * 1000;
   const ACTIVITY_KEY = 'haetsalmaru_last_activity_at_v1';
@@ -21422,6 +21422,10 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
         refundHistoryType: String(order.refundHistoryType || ''),
         refundHistorySource: String(order.refundHistorySource || ''),
         productionCycle: normalizeOrderProductionCycle(order.productionCycle),
+        ...(Array.isArray(order.stageCompletions) && order.stageCompletions.length ? { stageCompletions:order.stageCompletions.map(entry => ({ ...entry })) } : {}),
+        ...(order.productionCompleted === true ? { productionCompleted:true,
+          ...(order.productionCompletedAt ? { productionCompletedAt:order.productionCompletedAt } : {}),
+          ...(order.productionCompletedBy ? { productionCompletedBy:order.productionCompletedBy } : {}) } : {}),
         statusRevision: normalizeOrderStatusRevision(order.statusRevision),
         completionCommitted: order.completionCommitted === true,
         completionEventId: String(order.completionEventId || ''),
@@ -21635,7 +21639,7 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
       }, item, ['couponPolicyVersion', 'couponMenuNameSnapshot', 'usesMilkSnapshot', 'couponCostPerCup', 'couponCostTotal'])) : [];
       const seqRaw = lite.seq || lite.orderNumber || source.orderNumber || '';
       const seqNum = Number(seqRaw);
-      return {
+      const normalizedOrder = {
         ...lite,
         id: orderId,
         isArchivedCompletedView: true,
@@ -21697,6 +21701,17 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
         processedBy: String(lite.processedBy || source.processedBy || ''),
         items
       };
+      const recordedTimes = status === 'CANCELLED'
+        ? [historySource.orderCancelledAtServer, historySource.orderCancelledAtServerIso, historyLite.cancelledAtServer, historyLite.cancelledAtServerIso, historyLite.cancelledAt, historySource.cancelledAt]
+        : [historySource.orderProcessedAtServer, historySource.orderProcessedAtServerIso, historySource.orderCompletedAtServer, historySource.orderCompletedAtServerIso,
+          historyLite.processedAtServer, historyLite.processedAtServerIso, historyLite.completedAtServer, historyLite.completedAtServerIso, historyLite.processedAt, historySource.processedAt];
+      const recordedTime = recordedTimes.find(value => value !== undefined && value !== null && value !== '');
+      const explicitTime = typeof recordedTime !== 'boolean' && toOrderDate(recordedTime) ? recordedTime : '';
+      Object.defineProperties(normalizedOrder, {
+        historyOriginalProcessingResolved:{ value:true },
+        historyOriginalProcessedAt:{ value:explicitTime }
+      });
+      return normalizedOrder;
     }
 
     function getArchivedCompletedOrdersForSelectedDate(){
@@ -21712,17 +21727,112 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
       return status && typeof status === 'object' ? status : { state:'idle', message:'' };
     }
 
+    function getCompletedHistoryTimeValue(value){
+      const date = toOrderDate(value);
+      return date ? date.getTime() : 0;
+    }
+
+    function isCompletedHistoryCurrentCycle(order){
+      return order.historyPastCycle !== true && (order.historyCycle == null || order.historyCycle === normalizeOrderProductionCycle(order.productionCycle));
+    }
+
+    function getConfirmedOrderStageCompletions(order){
+      const cycle = normalizeOrderProductionCycle(order.productionCycle);
+      const cycleKnown = Number.isSafeInteger(Number(order.productionCycle)) && Number(order.productionCycle) > 0;
+      const byStage = new Map();
+      const add = entry => {
+        if(!entry || !['MEASURE','PRODUCTION','DELIVERY','CANCELLED'].includes(entry.stage)) return;
+        const entryCycle = Number(entry.productionCycle);
+        if(!Number.isSafeInteger(entryCycle) || entryCycle < 1 || entryCycle > cycle) return;
+        const key = `${entryCycle}:${entry.stage}`;
+        if(!byStage.has(key)) byStage.set(key, { ...entry, productionCycle:entryCycle });
+      };
+      (Array.isArray(order.stageCompletions) ? order.stageCompletions : []).forEach(entry => {
+        if(entry && (toOrderDate(entry.completedAt) || entry.confirmed === true)) add(entry);
+      });
+      // Legacy records prove only their explicit completed fields, never an earlier measuring step.
+      const productionAt = getFirstOrderTimeValue(order, ['productionCompletedAt']);
+      if(order.productionCompleted === true && productionAt && cycle === 1 && !order.reopenedAt
+        && !['MEASURE_WAITING','PRODUCTION_WAITING'].includes(String(order.workStage || '').toUpperCase())){
+        add({ stage:'PRODUCTION', productionCycle:cycle, completedAt:productionAt, actor:order.productionCompletedBy || '', cycleKnown });
+      }
+      if(isOrderClosedStatus(order)){
+        const status = getNormalizedOrderStatus(order);
+        const timeKeys = status === 'CANCELLED'
+          ? ['cancelledAtServer','cancelledAtServerIso','cancelledAt', ...(order.isEmergencyCompactOrder ? ['processedAt','completedAt'] : [])]
+          : ['processedAtServer','processedAtServerIso','completedAtServer','completedAtServerIso','processedAt','completedAt'];
+        const rawTime = order.historyOriginalProcessingResolved ? order.historyOriginalProcessedAt
+          : getFirstOrderTimeValue(order, order.isArchivedCompletedView && !order.isEmergencyCompactOrder ? timeKeys.filter(key => key.includes('Server')) : timeKeys);
+        const stage = status === 'CANCELLED' ? 'CANCELLED' : status === 'DELIVERY_DONE' ? 'DELIVERY' : 'PRODUCTION';
+        const key = `${cycle}:${stage}`, existing = byStage.get(key);
+        const serverTime = getFirstOrderTimeValue(order, timeKeys.filter(field => field.includes('Server')));
+        const serverTimeValid = typeof serverTime !== 'boolean' && toOrderDate(serverTime);
+        const completedAt = serverTimeValid ? serverTime : existing && toOrderDate(existing.completedAt) ? existing.completedAt
+          : typeof rawTime !== 'boolean' && toOrderDate(rawTime) ? rawTime : '';
+        byStage.delete(key);
+        add({ ...(existing || {}), stage,
+          productionCycle:cycle, completedAt:order.isEmergencyCompactOrder && String(completedAt) === String(order.timestamp) ? '' : completedAt,
+          actor:order.processedBy || order.cancelledBy || (existing && existing.actor) || '', cycleKnown:(existing && existing.cycleKnown) ?? cycleKnown });
+      }
+      return Array.from(byStage.values());
+    }
+
+    function getCompletedHistoryOrders(orders, dateKey){
+      return (Array.isArray(orders) ? orders : []).filter(order => order && getOrderBusinessDateKey(order) === dateKey).flatMap(order => {
+        const cycles = new Map();
+        getConfirmedOrderStageCompletions(order).forEach(entry => {
+          const key = entry.cycleKnown === false ? null : entry.productionCycle;
+          if(!cycles.has(key)) cycles.set(key, []);
+          cycles.get(key).push(entry);
+        });
+        return Array.from(cycles, ([historyCycle, historyStages]) => {
+          const latest = historyStages[historyStages.length - 1];
+          const historyPastCycle = historyStages.every(entry => entry.productionCycle < normalizeOrderProductionCycle(order.productionCycle));
+          const snapshot = (!historyPastCycle && isOrderClosedStatus(order)) ? null
+            : latest.orderSnapshot && typeof latest.orderSnapshot === 'object' && !Array.isArray(latest.orderSnapshot) ? latest.orderSnapshot : null;
+          const missingPastContent = historyPastCycle
+            && !(snapshot && Array.isArray(snapshot.items) && snapshot.items.length);
+          const storedQuantity = snapshot ? Number(snapshot.totalCups ?? snapshot.quantity) : NaN;
+          const knownQuantity = Number.isSafeInteger(storedQuantity) && storedQuantity > 0;
+          return { ...order, ...(snapshot || {}), ...(missingPastContent ? { items:[], quantity:knownQuantity ? storedQuantity : 0, totalCups:knownQuantity ? storedQuantity : 0, memo:'' } : {}),
+            historyContentUnavailable:!!missingPastContent, historyQuantityUnavailable:!!missingPastContent && !knownQuantity,
+            historyCycle, historyPastCycle, historyStages, historyTimestamp:latest.completedAt || '' };
+        });
+      });
+    }
+
+    function renderCompletedHistoryStages(order){
+      const labels = { MEASURE:'계량완료', PRODUCTION:'제작완료', DELIVERY:'배달완료', CANCELLED:'취소완료' };
+      return (order.historyStages || []).map(entry => `<div class="table-sub">${labels[entry.stage]} · ${typeof entry.completedAt !== 'boolean' && toOrderDate(entry.completedAt) ? escapeHtml(formatDateTime(entry.completedAt)) : '처리 시각 미확인'}${entry.actor ? ` · ${escapeHtml(entry.actor)}` : ''}</div>`).join('');
+    }
+
     function mergeCurrentAndArchivedCompletedOrders(currentRows, archivedRows){
       const byId = new Map();
+      const sameCompletionEvidence = (unknown, known) => {
+        if(unknown.id !== known.id) return false;
+        const currentClosed = isCompletedHistoryCurrentCycle(known) && isOrderClosedStatus(known);
+        const sameEvent = currentClosed && unknown.completionEventId && unknown.completionEventId === known.completionEventId;
+        const serverTime = currentClosed ? getCompletedHistoryTimeValue(getFirstOrderTimeValue(known,
+          ['processedAtServer','processedAtServerIso','completedAtServer','completedAtServerIso','cancelledAtServer','cancelledAtServerIso'])) : 0;
+        return (unknown.historyStages || []).length > 0 && unknown.historyStages.every(entry => (known.historyStages || []).some(candidate => {
+          const time = getCompletedHistoryTimeValue(entry.completedAt);
+          return entry.stage === candidate.stage && (sameEvent || (time > 0 && (time === getCompletedHistoryTimeValue(candidate.completedAt) || time === serverTime)));
+        }));
+      };
       (Array.isArray(currentRows) ? currentRows : []).forEach(order => {
-        const id = String(order && order.id || '').trim();
+        const id = order && order.id ? `${order.id}:${order.historyCycle}` : '';
         if(id) byId.set(id, order);
       });
       (Array.isArray(archivedRows) ? archivedRows : []).forEach(order => {
-        const id = String(order && order.id || '').trim();
+        const id = order && order.id ? `${order.id}:${order.historyCycle}` : '';
+        if(!order.historyCycle && Array.from(byId.values()).some(row => row.historyCycle && sameCompletionEvidence(order, row))) return;
+        if(order.historyCycle){
+          const unknown = byId.get(`${order.id}:null`);
+          if(unknown && sameCompletionEvidence(unknown, order)) byId.delete(`${order.id}:null`);
+        }
         if(id && !byId.has(id)) byId.set(id, order);
       });
-      return Array.from(byId.values()).sort((a,b) => new Date(getOrderProcessedTimestamp(b) || b.completedAt || b.timestamp || 0) - new Date(getOrderProcessedTimestamp(a) || a.completedAt || a.timestamp || 0));
+      return Array.from(byId.values()).sort((a,b) => getCompletedHistoryTimeValue(b.historyTimestamp) - getCompletedHistoryTimeValue(a.historyTimestamp));
     }
 
     function loadArchivedCompletedOrdersForDate(dateKey, options){
@@ -21750,32 +21860,34 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
           };
         }
       })).then(result => {
-        const payloads = Array.isArray(result && result.payloads) ? result.payloads : [];
+        if(!result || !Array.isArray(result.payloads)) throw new Error('보관 내역의 조회 결과를 확인할 수 없습니다.');
+        const payloads = result.payloads;
         const rows = payloads.map(payload => normalizeArchivedCompletedPayloadToOrder(payload, '보관 내역')).filter(Boolean);
         const queryErrors = Array.isArray(result && result.errors) ? result.errors : [];
-        const partialFailure = !!(result && result.partial) && queryErrors.length > 0;
+        const partialFailure = !!(result && result.partial) || queryErrors.length > 0;
         const partialMessage = partialFailure
           ? `일부 보관 처리완료 내역을 불러오지 못했습니다: ${queryErrors.slice(0, 2).map(item => String((item && item.message) || item || '')).filter(Boolean).join(' / ')}`
           : '';
-        state.archivedCompletedOrdersByDate = { ...(state.archivedCompletedOrdersByDate || {}), [targetDate]: rows };
+        const retainedRows = partialFailure ? [...rows, ...((state.archivedCompletedOrdersByDate || {})[targetDate] || []).filter(old => !rows.some(row => row.id === old.id))] : rows;
+        state.archivedCompletedOrdersByDate = { ...(state.archivedCompletedOrdersByDate || {}), [targetDate]: retainedRows };
         state.archivedCompletedOrdersStatusByDate = {
           ...(state.archivedCompletedOrdersStatusByDate || {}),
           [targetDate]: partialFailure
-            ? { state:'error', message:partialMessage, count:rows.length, partial:true }
+            ? { state:retainedRows.length ? 'partial' : 'error', message:partialMessage, count:retainedRows.length, partial:true }
             : { state:'loaded', message: rows.length ? `보관 처리완료 내역 ${rows.length}건을 불러왔습니다.` : '보관 처리완료 내역이 없습니다.', count:rows.length }
         };
         state.archivedCompletedOrdersLoadingDate = '';
         (isAdminUserSearchActiveForRemoteRender() ? renderAfterRemoteOrderSync('archived-completed-orders-loaded') : render());
-        return rows;
+        return retainedRows;
       }).catch(error => {
-        state.archivedCompletedOrdersByDate = { ...(state.archivedCompletedOrdersByDate || {}), [targetDate]: [] };
+        const retainedRows = (state.archivedCompletedOrdersByDate || {})[targetDate] || [];
         state.archivedCompletedOrdersStatusByDate = {
           ...(state.archivedCompletedOrdersStatusByDate || {}),
-          [targetDate]: { state:'error', message:`보관 처리완료 내역을 불러오지 못했습니다: ${error && error.message ? error.message : String(error || '')}` }
+          [targetDate]: { state:retainedRows.length ? 'partial' : 'error', message:`보관 처리완료 내역을 불러오지 못했습니다: ${error && error.message ? error.message : String(error || '')}`, count:retainedRows.length }
         };
         state.archivedCompletedOrdersLoadingDate = '';
         (isAdminUserSearchActiveForRemoteRender() ? renderAfterRemoteOrderSync('archived-completed-orders-failed') : render());
-        return [];
+        return retainedRows;
       });
     }
 
@@ -34146,6 +34258,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
           targetStage:activeRequest.targetStage,
           expectedStage:activeRequest.expectedStage,
           baseStageRevision:activeRequest.stageRevision,
+          productionCycle:activeRequest.productionCycle,
           productionCompleted:activeRequest.productionCompleted === true,
           actor:getCurrentActorLabel(),
           order:requestOrder
@@ -34299,6 +34412,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
           targetStage:safeTargetStage,
           expectedStage:lifecycleBase.expectedStage,
           baseStageRevision:lifecycleBase.stageRevision,
+          productionCycle:lifecycleBase.productionCycle,
           productionCompleted:lifecycleBase.productionCompleted === true,
           actor:getCurrentActorLabel(),
           order:requestOrder
@@ -40296,6 +40410,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
     let searchTermIsComposing = false;
     let orderEntryInputIsComposing = false;
     let renderedCouponModalKey = '';
+    let preserveRemoteOrderEditModalId = '';
     let adminUserSearchIsComposing = false;
     let adminUserSearchRemoteRenderPending = false;
     let adminCouponRecalcSearchIsComposing = false;
@@ -40586,13 +40701,18 @@ body.mobile-tablet-device .pos-keyboard-btn{
         return;
       }
       if(!orderEditUrgent && (isOrderEditInputFocusedForRemoteRender() || orderEditInputIsComposing)){
+        if(isDashboardView() && state.dashboardTab === 'ORDERS' && Array.isArray(opts.orderEditUrgentIds) && opts.orderEditUrgentIds.length){
+          preserveRemoteOrderEditModalId = editingOrderId;
+          render();
+          return;
+        }
         deferredOrderSearchRemoteRender = true;
         if(window.console && console.info){
           console.info('관리자 주문수정 입력 중이라 동기화 화면 갱신을 보류합니다.', reason || 'remote-sync');
         }
         return;
       }
-      if(orderEditUrgent) orderEditInputIsComposing = false;
+      if(orderEditUrgent){ orderEditInputIsComposing = false; preserveRemoteOrderEditModalId = ''; }
       if(isAdminUserSearchActiveForRemoteRender()){
         deferredOrderSearchRemoteRender = true;
         adminUserSearchRemoteRenderPending = true;
@@ -41387,6 +41507,10 @@ body.mobile-tablet-device .pos-keyboard-btn{
         return;
       }
       dashboardTouchRenderDeferred = false;
+      const preserveEditModal = !!(preserveRemoteOrderEditModalId && preserveRemoteOrderEditModalId === String(state.editingOrderId || '')
+        && isDashboardView() && state.dashboardTab === 'ORDERS' && modalRoot.querySelector('#editOrderMemo')
+        && (isOrderEditInputFocusedForRemoteRender() || orderEditInputIsComposing));
+      preserveRemoteOrderEditModalId = '';
       if(dashboardTouchRenderFlushTimer){
         window.clearTimeout(dashboardTouchRenderFlushTimer);
         dashboardTouchRenderFlushTimer = null;
@@ -41444,7 +41568,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
       const couponModalKey = state.showCouponModal && state.appRole === 'ADMIN' && state.currentView === 'ADMIN_DASHBOARD'
         ? JSON.stringify([state.selectedUserIds, state.couponAction, state.couponReason, state.bulkCouponChangeInFlight]) : '';
       // Shared updates must keep the native select and composing input attached.
-      if(!couponModalKey || couponModalKey !== renderedCouponModalKey || !modalRoot.querySelector('#couponReason')){
+      if(!preserveEditModal && (!couponModalKey || couponModalKey !== renderedCouponModalKey || !modalRoot.querySelector('#couponReason'))){
         modalRoot.innerHTML = renderModals();
         renderedCouponModalKey = couponModalKey;
       }
@@ -41452,8 +41576,8 @@ body.mobile-tablet-device .pos-keyboard-btn{
       setupAutoReturn();
       restoreOrderScrollPosition(orderScrollSnapshot);
       restoreAdminUsersListScrollPosition(adminUsersScrollSnapshot);
-      restoreOrderEditModalScrollPosition(editModalScrollSnapshot);
-      if(!dashboardPatched || !app.contains(document.activeElement)) restoreOrderFocusSnapshot(orderFocusSnapshot);
+      if(!preserveEditModal) restoreOrderEditModalScrollPosition(editModalScrollSnapshot);
+      if(!preserveEditModal && (!dashboardPatched || !app.contains(document.activeElement))) restoreOrderFocusSnapshot(orderFocusSnapshot);
       if(isOperatorDashboardViewForArchiveAuto()){
         scheduleAutomaticOrderArchive('dashboard-render');
       }
@@ -42545,6 +42669,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
         const stageResult = await liveDocs.updateStage({
           orderId,
           order:safeJsonClone(row.order),
+          productionCycle:Number(row.actual.productionCycle),
           targetStage:'DELIVERY_WAITING',
           productionCompleted:true,
           actor:getCurrentActorLabel(),
@@ -43558,13 +43683,11 @@ body.mobile-tablet-device .pos-keyboard-btn{
       const todayStatistics = getReceiptStatisticsSnapshot(todayYmd(),todayYmd());
       const todayProductionDoneCups = receiptStatisticsValue(todayStatistics,"productionDoneCups");
       const todayDeliveryDoneCups = receiptStatisticsValue(todayStatistics,"deliveryCups");
-      const currentCompletedOrders = dashboardOrders
-        .filter(order => isOrderClosedStatus(order) && getOrderBusinessDateKey(order) === state.completedFilterDate)
-        .sort((a,b) => new Date(getOrderProcessedTimestamp(b) || getOrderBusinessTimestamp(b) || 0) - new Date(getOrderProcessedTimestamp(a) || getOrderBusinessTimestamp(a) || 0));
+      const currentCompletedOrders = getCompletedHistoryOrders(dashboardOrders, state.completedFilterDate);
       const archivedCompletedOrders = getArchivedCompletedOrdersForSelectedDate();
       const emergencyCompactCompletedOrders = getEmergencyCompactCompletedOrdersForDate(state.completedFilterDate);
       const archivedCompletedStatus = getArchivedCompletedOrdersStatusForSelectedDate();
-      const targetCompletedOrders = mergeCurrentAndArchivedCompletedOrders(currentCompletedOrders, [...archivedCompletedOrders, ...emergencyCompactCompletedOrders]);
+      const targetCompletedOrders = mergeCurrentAndArchivedCompletedOrders(currentCompletedOrders, getCompletedHistoryOrders([...archivedCompletedOrders, ...emergencyCompactCompletedOrders], state.completedFilterDate));
       const visibleCompletedOrders = targetCompletedOrders.slice(0, Number(state.completedVisibleCount || 10));
       const statsRange = getReceiptStatisticsPeriod();
       const statsSnapshot = state.dashboardTab === "SUMMARY" ? getReceiptStatisticsSnapshot(statsRange.startDate,statsRange.endDate) : null;
@@ -43692,37 +43815,39 @@ body.mobile-tablet-device .pos-keyboard-btn{
 
                   <div class="main-card">
                     <div class="section-head">
-                      <h2>✅ 처리 완료 내역 <span class="status-chip green">${targetCompletedOrders.length}건</span>${archivedCompletedOrders.length ? ` <span class="status-chip blue">보관 ${archivedCompletedOrders.length}건</span>` : ''}${emergencyCompactCompletedOrders.length ? ` <span class="status-chip blue">긴급보존 ${emergencyCompactCompletedOrders.length}건</span>` : ''}</h2>
+                      <h2>✅ 처리 완료 내역 <span class="status-chip green">${new Set(targetCompletedOrders.map(order => order.id)).size}건</span>${archivedCompletedOrders.length ? ` <span class="status-chip blue">보관 ${archivedCompletedOrders.length}건</span>` : ''}${emergencyCompactCompletedOrders.length ? ` <span class="status-chip blue">긴급보존 ${emergencyCompactCompletedOrders.length}건</span>` : ''}</h2>
                       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end">
                         <input id="completedFilterDate" class="input" type="date" value="${escapeHtml(state.completedFilterDate)}" style="max-width:180px;background:#f9fafb">
                         <button class="btn btn-outline" style="padding:10px 12px;font-size:12px" data-action="reload-archived-completed">보관 내역 불러오기</button>
                       </div>
                     </div>
                     ${archivedCompletedStatus.state === 'loading' ? `<div class="hint-box" style="margin-bottom:12px">${escapeHtml(archivedCompletedStatus.message || '보관 처리완료 내역을 불러오는 중입니다.')}</div>` : ''}
-                    ${archivedCompletedStatus.state === 'error' ? `<div class="notice" style="margin-bottom:12px"><div class="notice-title">보관 내역 조회 실패</div><div class="notice-text">${escapeHtml(archivedCompletedStatus.message || '보관 처리완료 내역을 불러오지 못했습니다.')}</div></div>` : ''}
+                    <div class="table-sub">접수일 기준 · 확인된 단계와 처리 시각을 표시합니다.</div>
+                    ${['error','partial'].includes(archivedCompletedStatus.state) ? `<div class="notice" style="margin-bottom:12px"><div class="notice-title">${archivedCompletedStatus.state === 'partial' ? '보관 내역 일부 확인' : '보관 내역 조회 실패'}</div><div class="notice-text">${escapeHtml(archivedCompletedStatus.message || '보관 처리완료 내역을 불러오지 못했습니다.')}</div></div>` : ''}
                     ${archivedCompletedStatus.state === 'loaded' && archivedCompletedOrders.length ? `<div class="hint-box" style="margin-bottom:12px">안전 분리된 과거 완료·취소 주문 ${archivedCompletedOrders.length}건을 함께 표시합니다.</div>` : ''}
                     ${emergencyCompactCompletedOrders.length ? `<div class="hint-box" style="margin-bottom:12px">긴급 정리 후 compact 기록으로 보존된 완료·취소 주문 ${emergencyCompactCompletedOrders.length}건을 함께 표시합니다.</div>` : ''}
                     ${targetCompletedOrders.length === 0 ? `
-                      <div class="center muted" style="padding:40px 20px;font-size:16px;font-weight:800">선택한 날짜에 처리 완료 내역이 없습니다. ☕</div>
+                      <div class="center muted" style="padding:40px 20px;font-size:16px;font-weight:800">${archivedCompletedStatus.state === 'loaded' ? '선택한 접수일에 처리 완료 내역이 없습니다. ☕' : archivedCompletedStatus.state === 'loading' ? '처리 완료 내역을 확인 중입니다.' : ['error','partial'].includes(archivedCompletedStatus.state) ? '확인된 내역이 없습니다. 조회 실패 내역은 다시 확인해주세요.' : '보관 내역 확인 전입니다.'}</div>
                     ` : `
                       <div class="list-stack">
                         ${visibleCompletedOrders.map(order => `
-                          <div class="done-item">
+                          <div class="done-item" data-completed-order-id="${escapeHtml(order.id)}" data-production-cycle="${order.historyCycle}">
                             <div class="done-left">
                               <div class="done-seq">#${Number(order.seq || 0)}</div>
                               <div class="done-main">
                                 <div class="name">${escapeHtml(order.userNameDisplay || order.userName)} <span style="font-size:13px;color:#777">(${escapeHtml(order.userDept || '소속없음')})</span></div>
-                                <div class="sub">${escapeHtml(formatAMPM(getOrderProcessedTimestamp(order) || order.timestamp))} · ☕ ${Number(getOrderTotalQuantity(order) || 0)}잔 · ${order.deliveryType === 'DELIVERY' ? `🚚 ${escapeHtml(order.deliveryLocation || '배달장소 없음')}` : '🏪 픽업'}${order.processedBy ? ` · ${escapeHtml(order.processedBy)}` : ''}${getNormalizedOrderStatus(order) === 'CANCELLED' ? ` · 사유: ${escapeHtml(order.cancelReason || '-')}` : ''}</div>
-                                <div style="margin-top:8px">${renderOrderItemLines(order)}</div>
-                                ${renderTumblerCancelCheckPanel(order)}
+                                <div class="sub">${order.historyCycle ? `${order.historyCycle}회차` : '회차 미확인'} · ${order.historyQuantityUnavailable ? '잔수 미확인' : `☕ ${Number(getOrderTotalQuantity(order) || 0)}잔`} · ${order.deliveryType === 'DELIVERY' ? `🚚 ${escapeHtml(order.deliveryLocation || '배달장소 없음')}` : '🏪 픽업'}${isCompletedHistoryCurrentCycle(order) && getNormalizedOrderStatus(order) === 'CANCELLED' ? ` · 사유: ${escapeHtml(order.cancelReason || '-')}` : ''}</div>
+                                ${renderCompletedHistoryStages(order)}
+                                <div style="margin-top:8px">${order.historyContentUnavailable ? '이 회차의 음료 정보 미확인' : renderOrderItemLines(order)}</div>
+                                ${isCompletedHistoryCurrentCycle(order) ? renderTumblerCancelCheckPanel(order) : ''}
                               </div>
                             </div>
                             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end">
-                              <div class="${getOrderStatusBadgeClass(order)}">${getOrderStatusLabel(order)}</div>
+                              <div class="${getOrderStatusBadgeClass(order)}">${isCompletedHistoryCurrentCycle(order) ? getOrderStatusLabel(order) : '이전 회차'}</div>
                               ${order.isArchivedCompletedView ? `<div class="status-chip blue">보관 내역</div>` : ''}
-                              <div class="done-badge">${Number(getOrderTotalQuantity(order) || 0)}잔</div>
-                              ${order.isArchivedCompletedView || !shouldShowDeliveryCompleteCancelButton(order) ? '' : `<button class="btn btn-outline" style="padding:10px 12px;font-size:12px" data-action="delivery-record-complete-cancel" data-order-id="${order.id}">배달완료 취소</button>`}
-                              ${order.isArchivedCompletedView ? '' : `<button class="btn btn-outline" style="padding:10px 12px;font-size:12px" data-action="uncomplete-order" data-order-id="${order.id}">↩ 완료 취소</button>`}
+                              <div class="done-badge">${order.historyQuantityUnavailable ? '잔수 미확인' : `${Number(getOrderTotalQuantity(order) || 0)}잔`}</div>
+                              ${order.isArchivedCompletedView || !isCompletedHistoryCurrentCycle(order) || !shouldShowDeliveryCompleteCancelButton(order) ? '' : `<button class="btn btn-outline" style="padding:10px 12px;font-size:12px" data-action="delivery-record-complete-cancel" data-order-id="${order.id}">배달완료 취소</button>`}
+                              ${order.isArchivedCompletedView || !isOrderClosedStatus(order) || !isCompletedHistoryCurrentCycle(order) ? '' : `<button class="btn btn-outline" style="padding:10px 12px;font-size:12px" data-action="uncomplete-order" data-order-id="${order.id}">↩ 완료 취소</button>`}
                             </div>
                           </div>
                         `).join('')}
@@ -48102,7 +48227,6 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       else if(action === 'reload-archived-completed'){
         const key = String(state.completedFilterDate || getTodayString());
         if(state.archivedCompletedOrdersStatusByDate) delete state.archivedCompletedOrdersStatusByDate[key];
-        if(state.archivedCompletedOrdersByDate) delete state.archivedCompletedOrdersByDate[key];
         loadArchivedCompletedOrdersForDate(key, { renderBefore:true });
       }
       else if(action === 'more-completed-orders'){
@@ -48613,6 +48737,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
 
     window.OrderModule = {
       getHistoryTimeInfoForOrder:getOrderHistoryTimeInfo,
+      getConfirmedStageCompletions:getConfirmedOrderStageCompletions,
       state,
       render,
       syncDelayClock:syncOrderDelayClock,
@@ -56477,6 +56602,16 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
     };
   }
 
+  function appendOrderStageCompletion(order, stage, completedAt, actor){
+    const productionCycle = normalizeLifecycleCycle(order.productionCycle);
+    const entries = Array.isArray(order.stageCompletions) ? order.stageCompletions : [];
+    const index = entries.findIndex(entry => entry && entry.productionCycle === productionCycle && entry.stage === stage);
+    const keys = ['items','quantity','totalCups','memo','menuName','temp','cupType','tumblerInfo','userId','userName','userNameDisplay','userDept','seq','orderNumber','deliveryType','deliveryLocation'];
+    const orderSnapshot = JSON.parse(JSON.stringify(Object.fromEntries(keys.filter(key => order[key] !== undefined).map(key => [key,order[key]]))));
+    const receipt = { productionCycle, stage, completedAt, actor:String(actor || ''), orderSnapshot };
+    return [...entries.filter((_entry,i) => i !== index), receipt];
+  }
+
   async function completeLiveOrderByTransaction(request){
     const req = request && typeof request === 'object' ? request : {};
     if(req.couponMutation || req.couponMutations) return { ok:false, status:'completion-coupon-mutation-blocked', needsCheck:true };
@@ -56625,6 +56760,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
         ...liveOrder,
         ...preservedOrderSequence,
         status:nextStatus,
+        stageCompletions:appendOrderStageCompletion({ ...liveOrder, productionCycle:liveCycle }, nextStatus === 'DELIVERY_DONE' ? 'DELIVERY' : 'PRODUCTION', now, req.actor),
         isOpen:false,
         workStage:'DONE',
         stageRevision:nextStageRevision,
@@ -56711,13 +56847,32 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
         return { ok:true, status:'already-open', orderId, order:liveOrder };
       }
       const now = new Date().toISOString();
-      const nextCycle = normalizeLifecycleCycle(liveOrder.productionCycle || liveData.productionCycle) + 1;
+      const previousCycle = normalizeLifecycleCycle(liveOrder.productionCycle || liveData.productionCycle);
+      const nextCycle = previousCycle + 1;
+      const historyBaseOrder = { ...liveOrder, productionCycle:previousCycle };
+      let stageCompletions = Array.isArray(liveOrder.stageCompletions) ? liveOrder.stageCompletions : [];
+      const rawCycle = (liveData.order && liveData.order.productionCycle) ?? liveData.productionCycle;
+      const cycleKnown = Number.isSafeInteger(Number(rawCycle)) && Number(rawCycle) > 0;
+      const terminalStage = liveStatus === 'DELIVERY_DONE' ? 'DELIVERY' : 'PRODUCTION';
+      for(const entry of window.OrderModule.getConfirmedStageCompletions(historyBaseOrder)){
+        const existing = stageCompletions.find(receipt => receipt && receipt.productionCycle === entry.productionCycle && receipt.stage === entry.stage);
+        if(existing && !(entry.productionCycle === previousCycle && entry.stage === terminalStage)) continue;
+        stageCompletions = appendOrderStageCompletion({ ...historyBaseOrder, stageCompletions }, entry.stage, entry.completedAt, entry.actor);
+        const index = stageCompletions.length - 1;
+        const receipt = stageCompletions[index] = { ...(existing || {}), ...stageCompletions[index] };
+        if(existing && JSON.stringify(existing.completedAt) !== JSON.stringify(entry.completedAt)
+          && !Object.prototype.hasOwnProperty.call(existing, 'originalRecordedAt')) receipt.originalRecordedAt = existing.completedAt;
+        if(entry.stage !== terminalStage) delete receipt.orderSnapshot;
+        receipt.confirmed = true;
+        receipt.cycleKnown = (existing && existing.cycleKnown) ?? (cycleKnown && entry.cycleKnown !== false);
+      }
       const nextRevision = normalizeLifecycleRevision(liveOrder.statusRevision || liveData.statusRevision) + 1;
       const requestedReopenStage = normalizeLiveOrderWorkStage(req.reopenWorkStage);
       const reopenStage = requestedReopenStage && requestedReopenStage !== 'DONE' ? requestedReopenStage : 'PRODUCTION_WAITING';
       const nextStageRevision = normalizeLiveOrderStageRevision(liveOrder.stageRevision || liveData.stageRevision) + 1;
       const nextOrder = {
         ...liveOrder,
+        stageCompletions,
         status:'PENDING',
         isOpen:true,
         workStage:reopenStage,
@@ -56892,6 +57047,11 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       if(!liveOrder){
         return { ok:false, status:'missing-live', needsCheck:true, orderId };
       }
+      const requestedCycle = normalizeLifecycleCycle(req.productionCycle || (requestOrder && requestOrder.productionCycle));
+      const liveCycle = normalizeLifecycleCycle(liveOrder.productionCycle || liveData.productionCycle);
+      if(requestedCycle !== liveCycle){
+        return { ok:false, status:'cycle-mismatch', needsCheck:true, orderId, requestedCycle, liveCycle, order:liveOrder };
+      }
       const liveStatus = normalizeLiveOrderStatus(liveOrder.status || liveData.status, liveOrder.deliveryType || liveData.deliveryType);
       if(liveStatus === 'CANCELLED'){
         return { ok:false, status:'cancelled', needsCheck:true, orderId, order:liveOrder };
@@ -56917,6 +57077,15 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       if(currentRank >= targetRank && !(recordsDeliveryProductionCompletion && currentRank === targetRank && !hasDeliveryProductionCompletion)){
         return { ok:true, status:currentRank === targetRank ? 'already-stage' : 'already-advanced', orderId, order:liveOrder };
       }
+      const expectedStage = normalizeLiveOrderWorkStage(req.expectedStage);
+      if(currentRank < targetRank && normalizeLiveOrderStageRevision(req.baseStageRevision) !== normalizeLiveOrderStageRevision(liveOrder.stageRevision || liveData.stageRevision)){
+        return { ok:false, status:'stage-revision-mismatch', needsCheck:true, orderId, order:liveOrder };
+      }
+      // A legacy fallback is not evidence that an explicitly stored source stage changed.
+      const storedStage = normalizeLiveOrderWorkStage(liveOrder.workStage || liveData.workStage);
+      if(currentRank < targetRank && storedStage && expectedStage && currentStage !== expectedStage){
+        return { ok:false, status:'stage-mismatch', needsCheck:true, orderId, order:liveOrder };
+      }
       const deliveryRecordRef = recordsDeliveryProductionCompletion ? getDeliveryRecordRef(orderId) : null;
       const deliveryRecordSnapshot = deliveryRecordRef ? await transaction.get(deliveryRecordRef) : null;
       const now = new Date().toISOString();
@@ -56937,6 +57106,11 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
         ...liveOrder,
         ...preservedOrderSequence,
         ...preservedOrderLifecycle,
+        productionCycle:liveCycle,
+        stageCompletions:currentStage === 'MEASURE_WAITING' && targetStage === 'PRODUCTION_WAITING'
+          ? appendOrderStageCompletion({ ...liveOrder, productionCycle:liveCycle }, 'MEASURE', now, req.actor)
+          : recordsDeliveryProductionCompletion ? appendOrderStageCompletion({ ...liveOrder, productionCycle:liveCycle }, 'PRODUCTION', now, req.actor)
+          : (Array.isArray(liveOrder.stageCompletions) ? liveOrder.stageCompletions : []),
         status:'PENDING',
         isOpen:true,
         workStage:targetStage,
@@ -58113,6 +58287,10 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       processedAt:String(order.processedAt || ''),
       processedBy:String(order.processedBy || ''),
       productionCycle:normalizeLifecycleCycle(order.productionCycle),
+      ...(Array.isArray(order.stageCompletions) && order.stageCompletions.length ? { stageCompletions:order.stageCompletions.map(entry => ({ ...entry })) } : {}),
+      ...(order.productionCompleted === true ? { productionCompleted:true,
+        ...(order.productionCompletedAt ? { productionCompletedAt:order.productionCompletedAt } : {}),
+        ...(order.productionCompletedBy ? { productionCompletedBy:order.productionCompletedBy } : {}) } : {}),
       statusRevision:normalizeLifecycleRevision(order.statusRevision),
       completionCommitted:order.completionCommitted === true,
       completionEventId:String(order.completionEventId || ''),
@@ -58443,6 +58621,8 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
         })
       : { count:0, skipped:true };
     const payloads = Array.from(payloadMap.values());
+    if(liveRecovery && liveRecovery.error) queryErrors.push({ label:'닫힌 주문 보조 조회', message:String(liveRecovery.error.message || liveRecovery.error) });
+    if(liveRecovery && Array.isArray(liveRecovery.errors)) queryErrors.push(...liveRecovery.errors.map(error => ({ label:'닫힌 주문 보조 조회', ...error })));
     const partial = queryErrors.length > 0;
     if(onProgress) onProgress(partial ? `보관 처리완료 내역 ${payloads.length}건 조회 · 일부 조회 실패 ${queryErrors.length}건` : `보관 처리완료 내역 ${payloads.length}건 조회 완료`, { step:'archived-completed-query-complete', dateKey:startDate, count:payloads.length, partial, errors:queryErrors, liveRecoveryCount:Number(liveRecovery && liveRecovery.count || 0) });
     return { payloads, count:payloads.length, partial, errors:queryErrors, liveRecoveryCount:Number(liveRecovery && liveRecovery.count || 0) };
