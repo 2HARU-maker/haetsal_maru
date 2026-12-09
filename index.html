@@ -11223,6 +11223,20 @@ window.HaetsalViewRestore = (function(){
 .edit-order-item-summary-cup,.edit-order-item-summary-request{display:block;margin-top:3px;}
 .edit-order-item-summary-request{color:#9f1239;}
 </style>
+<style id="iphone-order-entry-20261209">
+@media (max-width:640px){
+  #order-screen.active .order-item-menu-input-line > .order-item-menu-input,
+  #order-screen.active .order-item-main-row .order-item-menu-input{font-size:16px !important}
+  #order-screen.active .selected-card > .order-submit-actions{
+    position:static !important;min-width:0;width:100%;box-sizing:border-box;
+    grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr) !important;
+  }
+  #order-screen.active .order-submit-summary{
+    min-width:0;max-width:100%;box-sizing:border-box;white-space:normal;overflow-wrap:anywhere;line-height:1.4;
+  }
+  #order-screen.active .order-submit-actions .btn{min-width:0;min-height:48px;white-space:normal !important;line-height:1.35}
+}
+</style>
 </head>
 <body>
 <section id="view-restore-screen" aria-labelledby="view-restore-title">
@@ -11512,8 +11526,8 @@ window.HaetsalFullscreen = (function(){
 </script>
 <script>
 window.HaetsalRuntimeGuard = (function(){
-  const APP_BUILD_NUMBER = 202612090255;
-  const APP_BUILD_LABEL = '20261209_0255';
+  const APP_BUILD_NUMBER = 202612091959;
+  const APP_BUILD_LABEL = '20261209_1959';
   const WRITE_SCHEMA_VERSION = 5;
   const IDLE_LIMIT_MS = 3 * 60 * 60 * 1000;
   const ACTIVITY_KEY = 'haetsalmaru_last_activity_at_v1';
@@ -24517,7 +24531,7 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
     }
 
     function getOrderMenuSuggestionDirectAttrs(){
-      return 'data-order-menu-direct="1" onpointerdown="if(window.__haetsalOrderMenuSuggestionDirect){return window.__haetsalOrderMenuSuggestionDirect(event,this);}" ontouchstart="if(window.__haetsalOrderMenuSuggestionDirect){return window.__haetsalOrderMenuSuggestionDirect(event,this);}" onmousedown="if(window.__haetsalOrderMenuSuggestionDirect){return window.__haetsalOrderMenuSuggestionDirect(event,this);}" onclick="if(window.__haetsalOrderMenuSuggestionDirect){return window.__haetsalOrderMenuSuggestionDirect(event,this);}"';
+      return 'data-order-menu-direct="1" onmousedown="event.preventDefault()"';
     }
 
     function renderOrderMenuSuggestionList(index, query){
@@ -24544,6 +24558,8 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
     function updateOrderMenuSuggestions(index, query){
       const panel = app.querySelector(`.order-menu-suggestion-list[data-index="${index}"]`);
       if(!panel) return;
+      const tap = orderMenuSuggestionTap;
+      if(tap && !tap.ended && !tap.cancelled && tap.index === Number(index) && tap.button.isConnected && tap.query === String(query || '')) return;
       panel.innerHTML = renderOrderMenuSuggestionList(index, query);
       panel.classList.add('show');
     }
@@ -24613,74 +24629,75 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
     }
 
     let orderMenuSuggestionSelecting = false;
-    let lastOrderMenuSuggestionAction = { key:'', time:0 };
-    let orderMenuSelectionLock = null;
+    let orderMenuSuggestionTap = null;
+    let orderMenuSuggestionTapTimer = null;
+    let orderMenuTouchMouseUntil = 0;
 
     function getOrderMenuInputElement(index){
-      return document.getElementById(`orderMenuInput-${Number(index || 0)}`);
+      return document.getElementById('orderMenuInput-' + Number(index || 0));
     }
 
-    function setOrderMenuSelectionLock(index, menuName, previousValue){
-      orderMenuSelectionLock = {
-        index:Number(index || 0),
-        menuName:String(menuName || ''),
-        previousValue:String(previousValue || ''),
-        appliedAt:Date.now(),
-        until:Date.now() + 900
-      };
+    function isUnchangedConfirmedOrderMenuInput(index, value){
+      const item = state.orderItems[Number(index)];
+      return isOrderItemMenuSelectionValid(item) && String(value || '') === String(item.selectedMenuName || '');
     }
 
-    function clearExpiredOrderMenuSelectionLock(){
-      if(orderMenuSelectionLock && Date.now() > Number(orderMenuSelectionLock.until || 0)){
-        orderMenuSelectionLock = null;
+    function isUnchangedPressedOrderMenuInput(index, value){
+      const tap = orderMenuSuggestionTap;
+      return !!(tap && !tap.cancelled && tap.index === Number(index) && tap.button.isConnected && app.contains(tap.button)
+        && state.currentView === 'ORDER_MAIN' && tap.userId === state.selectedUserId
+        && tap.query === String(value || '') && tap.item === JSON.stringify(state.orderItems[Number(index)]));
+    }
+
+    function getOrderMenuTapButton(target){
+      const button = target && target.closest && target.closest('.order-menu-suggestion-btn[data-order-menu-direct]');
+      return button && app.contains(button) ? button : null;
+    }
+
+    function getOrderMenuTapPoint(event, tap){
+      if(event.changedTouches){
+        return Array.from(event.changedTouches).find(touch => !tap || touch.identifier === tap.identifier) || null;
       }
+      return !tap || tap.identifier === event.pointerId ? event : null;
     }
 
-    function shouldIgnoreOrderMenuInputAfterSuggestion(index, value, inputEl){
-      clearExpiredOrderMenuSelectionLock();
-      const lock = orderMenuSelectionLock;
-      if(!lock || Number(lock.index) !== Number(index)) return false;
-      const incomingValue = String(value || '');
-      const lockedMenuName = String(lock.menuName || '');
-      if(incomingValue === lockedMenuName){
-        ensureOrderItemsRuntime();
-        if(state.orderItems[lock.index]) confirmOrderItemMenuSelection(state.orderItems[lock.index], lockedMenuName);
-        if(inputEl && inputEl.value !== lockedMenuName) inputEl.value = lockedMenuName;
-        hideOrderMenuSuggestions(lock.index);
-        updateOrderWhippedCreamOptionSlot(lock.index);
-        updateOrderMenuDependentInfo(lock.index);
-        updateOrderSubmitButtonView();
-        return true;
-      }
-
-      const elapsed = Date.now() - Number(lock.appliedAt || 0);
-      const incomingNormalized = normalizeOrderMenuSearchText(incomingValue);
-      const previousNormalized = normalizeOrderMenuSearchText(lock.previousValue || '');
-      const looksLikeDelayedOldInput = incomingValue === String(lock.previousValue || '') || (previousNormalized && incomingNormalized === previousNormalized);
-
-      if(elapsed < 380 || looksLikeDelayedOldInput){
-        ensureOrderItemsRuntime();
-        if(state.orderItems[lock.index]){
-          confirmOrderItemMenuSelection(state.orderItems[lock.index], lockedMenuName);
-        }
-        if(inputEl && inputEl.value !== lockedMenuName) inputEl.value = lockedMenuName;
-        hideOrderMenuSuggestions(lock.index);
-        updateOrderWhippedCreamOptionSlot(lock.index);
-        updateOrderSubmitButtonView();
-        return true;
-      }
-
-      orderMenuSelectionLock = null;
-      return false;
+    function expireReleasedOrderMenuTap(){
+      window.clearTimeout(orderMenuSuggestionTapTimer);
+      orderMenuSuggestionTapTimer = window.setTimeout(() => { orderMenuSuggestionTap = null; orderMenuSuggestionSelecting = false; }, 750);
     }
 
-    function makeOrderMenuSuggestionActionKey(btn){
-      if(!btn || !btn.dataset) return '';
-      return [
-        btn.dataset.action || '',
-        btn.dataset.index || '',
-        btn.dataset.menuName || ''
-      ].join('|');
+    function startOrderMenuSuggestionTap(event){
+      const button = getOrderMenuTapButton(event.target), point = getOrderMenuTapPoint(event);
+      if(!button){ cancelOrderMenuSuggestionTap(); return; }
+      if(!point || (event.button != null && event.button !== 0)) return;
+      if(event.type === 'mousedown' && Date.now() < orderMenuTouchMouseUntil) return;
+      if(event.changedTouches) orderMenuTouchMouseUntil = Date.now() + 800;
+      if(event.isPrimary === false || (event.touches && event.touches.length !== 1)){ cancelOrderMenuSuggestionTap(); return; }
+      const index = Number(button.dataset.index || 0), input = getOrderMenuInputElement(index);
+      orderMenuSuggestionTap = {button,index,identifier:event.changedTouches ? point.identifier : event.pointerId,x:point.clientX,y:point.clientY,query:input && input.value,userId:state.selectedUserId,item:JSON.stringify(state.orderItems[index]),ended:false,cancelled:false};
+      orderMenuSuggestionSelecting = true;
+      window.clearTimeout(orderMenuSuggestionTapTimer);
+    }
+
+    function moveOrderMenuSuggestionTap(event){
+      const tap = orderMenuSuggestionTap;
+      if(!tap || tap.ended) return;
+      const point = getOrderMenuTapPoint(event, tap);
+      if((event.touches && event.touches.length > 1) || (point && Math.hypot(point.clientX - tap.x, point.clientY - tap.y) > 10)) tap.cancelled = true;
+    }
+
+    function endOrderMenuSuggestionTap(event){
+      const tap = orderMenuSuggestionTap, point = tap && getOrderMenuTapPoint(event, tap);
+      if(!tap || !point) return;
+      moveOrderMenuSuggestionTap(event);
+      tap.ended = true;
+      if(getOrderMenuTapButton(document.elementFromPoint(point.clientX, point.clientY)) !== tap.button) tap.cancelled = true;
+      expireReleasedOrderMenuTap();
+    }
+
+    function cancelOrderMenuSuggestionTap(){
+      if(orderMenuSuggestionTap){ orderMenuSuggestionTap.cancelled = true; expireReleasedOrderMenuTap(); }
+      orderMenuSuggestionSelecting = false;
     }
 
     function selectOrderMenuSuggestionDirect(btn, event){
@@ -24694,31 +24711,18 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
         if(typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation();
       }
 
-      orderMenuSuggestionSelecting = true;
-      window.setTimeout(() => {
-        orderMenuSuggestionSelecting = false;
-      }, 700);
-
-      const key = makeOrderMenuSuggestionActionKey(btn);
-      const now = Date.now();
-      if(key && lastOrderMenuSuggestionAction.key === key && now - lastOrderMenuSuggestionAction.time < 520){
-        return true;
-      }
-      lastOrderMenuSuggestionAction = { key, time:now };
-
       const idx = Number(btn.dataset.index || 0);
       const selectedMenuName = String(btn.dataset.menuName || '');
       const inputEl = getOrderMenuInputElement(idx);
 
-      if(action === 'select-soldout-order-menu'){
+      const unavailable = findUnavailableOrderMenu(selectedMenuName);
+      if(action === 'select-soldout-order-menu' || unavailable){
         const menuName = selectedMenuName || '해당 메뉴';
         showMessage(`${menuName} 메뉴는 현재 품절 상태입니다. 다른 메뉴를 선택해주세요.`);
         hideOrderMenuSuggestions(idx);
         return true;
       }
 
-      const previousInputValue = inputEl ? String(inputEl.value || '') : '';
-      setOrderMenuSelectionLock(idx, selectedMenuName, previousInputValue);
       ensureOrderItemsRuntime();
       if(state.orderItems[idx]){
         confirmOrderItemMenuSelection(state.orderItems[idx], selectedMenuName);
@@ -24734,44 +24738,22 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
       updateOrderMenuDependentInfo(idx);
       updateOrderSubmitButtonView();
 
-      // 모바일 터치 흐름 보호: 선택 직후 전체 render()를 바로 호출하지 않습니다.
-      // 전체 렌더링은 입력창/검색 목록 DOM을 즉시 교체해 터치 선택을 취소시키는 원인이 될 수 있습니다.
-      window.setTimeout(() => {
-        const latestInput = getOrderMenuInputElement(idx);
-        if(latestInput && latestInput.value !== selectedMenuName){
-          latestInput.value = selectedMenuName;
-          latestInput.setAttribute('value', selectedMenuName);
-        }
-        ensureOrderItemsRuntime();
-        if(state.orderItems[idx] && state.orderItems[idx].menuName !== selectedMenuName){
-          confirmOrderItemMenuSelection(state.orderItems[idx], selectedMenuName);
-          updateOrderWhippedCreamOptionSlot(idx);
-          updateOrderMenuDependentInfo(idx);
-          updateOrderSubmitButtonView();
-        }
-      }, 80);
 
       return true;
     }
 
-    window.__haetsalOrderMenuSuggestionDirect = function(event, btn){
-      const handled = selectOrderMenuSuggestionDirect(btn, event);
-      return handled ? false : true;
-    };
-
-    function runOrderMenuSuggestionAction(btn){
-      return selectOrderMenuSuggestionDirect(btn, null);
-    }
-
-    function handleOrderMenuSuggestionEarlySelect(event){
-      const btn = event.target.closest('.order-menu-suggestion-btn');
-      if(!btn) return;
-      if(!(app.contains(btn) || modalRoot.contains(btn))) return;
-      const action = String(btn.dataset.action || '');
-      if(action !== 'select-order-menu' && action !== 'select-soldout-order-menu') return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      selectOrderMenuSuggestionDirect(btn, event);
+    function runOrderMenuSuggestionAction(btn, event){
+      const tap = orderMenuSuggestionTap, input = getOrderMenuInputElement(Number(btn.dataset.index || 0));
+      const pointerClick = event && (event.detail > 0 || event.pointerType);
+      const requiresTap = pointerClick || (tap && tap.button === btn);
+      const valid = !requiresTap || (tap && tap.button === btn && tap.ended && !tap.cancelled
+        && state.currentView === 'ORDER_MAIN' && tap.userId === state.selectedUserId
+        && tap.item === JSON.stringify(state.orderItems[tap.index]) && input && input.value === tap.query);
+      orderMenuSuggestionTap = null;
+      orderMenuSuggestionSelecting = false;
+      window.clearTimeout(orderMenuSuggestionTapTimer);
+      if(!valid){ if(event) event.preventDefault(); return false; }
+      return selectOrderMenuSuggestionDirect(btn, event);
     }
 
     function orderTempLabel(temp){
@@ -45775,6 +45757,10 @@ body.mobile-tablet-device .pos-keyboard-btn{
     }
 
     function updateOrderKeyboardSubmitPosition(){
+      if(window.matchMedia && window.matchMedia('(max-width:640px)').matches){
+        clearOrderKeyboardSubmitPosition();
+        return;
+      }
       const actions = app.querySelector('.order-submit-actions');
       const focusedInput = getFocusedOrderKeyboardInput();
       const viewport = window.visualViewport;
@@ -45948,7 +45934,8 @@ body.mobile-tablet-device .pos-keyboard-btn{
       if(blockUnresolvedOrderRentInput(t, event)) return;
       if(t.dataset && t.dataset.orderItemField === 'menuName'){
         const idx = Number(t.dataset.index || 0);
-        if(shouldIgnoreOrderMenuInputAfterSuggestion(idx, t.value, t)) return;
+        if(isUnchangedConfirmedOrderMenuInput(idx, t.value) || isUnchangedPressedOrderMenuInput(idx, t.value)) return;
+        cancelOrderMenuSuggestionTap();
         ensureOrderItemsRuntime();
         if(state.orderItems[idx]){
           clearOrderItemMenuSelection(state.orderItems[idx], t.value);
@@ -46164,7 +46151,8 @@ body.mobile-tablet-device .pos-keyboard-btn{
       }
       if(t.dataset && t.dataset.orderItemField === 'menuName'){
         const idx = Number(t.dataset.index || 0);
-        if(shouldIgnoreOrderMenuInputAfterSuggestion(idx, t.value, t)) return;
+        if(isUnchangedConfirmedOrderMenuInput(idx, t.value) || isUnchangedPressedOrderMenuInput(idx, t.value)) return;
+        cancelOrderMenuSuggestionTap();
         ensureOrderItemsRuntime();
         if(state.orderItems[idx]){
           clearOrderItemMenuSelection(state.orderItems[idx], t.value);
@@ -46888,9 +46876,29 @@ body.mobile-tablet-device .pos-keyboard-btn{
     document.addEventListener('pointerdown', handleOrderUserSearchEarlySelect, true);
     document.addEventListener('touchstart', handleOrderUserSearchEarlySelect, true);
     document.addEventListener('mousedown', handleOrderUserSearchEarlySelect, true);
-    document.addEventListener('pointerdown', handleOrderMenuSuggestionEarlySelect, true);
-    document.addEventListener('touchstart', handleOrderMenuSuggestionEarlySelect, true);
-    document.addEventListener('mousedown', handleOrderMenuSuggestionEarlySelect, true);
+    if(window.PointerEvent){
+      document.addEventListener('pointerdown', startOrderMenuSuggestionTap, true);
+      document.addEventListener('pointermove', moveOrderMenuSuggestionTap, true);
+      document.addEventListener('pointerup', endOrderMenuSuggestionTap, true);
+      document.addEventListener('pointercancel', cancelOrderMenuSuggestionTap, true);
+    }else{
+      document.addEventListener('touchstart', startOrderMenuSuggestionTap, {capture:true,passive:true});
+      document.addEventListener('touchmove', moveOrderMenuSuggestionTap, {capture:true,passive:true});
+      document.addEventListener('touchend', endOrderMenuSuggestionTap, true);
+      document.addEventListener('touchcancel', cancelOrderMenuSuggestionTap, true);
+      document.addEventListener('mousedown', startOrderMenuSuggestionTap, true);
+      document.addEventListener('mousemove', moveOrderMenuSuggestionTap, true);
+      document.addEventListener('mouseup', endOrderMenuSuggestionTap, true);
+    }
+    document.addEventListener('scroll', () => { if(orderMenuSuggestionTap && !orderMenuSuggestionTap.ended) cancelOrderMenuSuggestionTap(); }, true);
+    window.addEventListener('blur', cancelOrderMenuSuggestionTap);
+    document.addEventListener('visibilitychange', () => { if(document.hidden) cancelOrderMenuSuggestionTap(); });
+    document.addEventListener('keydown', event => {
+      if((event.key === 'Enter' || event.key === ' ') && getOrderMenuTapButton(event.target)){
+        orderMenuSuggestionTap = null;
+        orderMenuSuggestionSelecting = false;
+      }
+    }, true);
 
     document.addEventListener('click', async (event) => {
       const btn = event.target.closest('[data-action]');
@@ -47092,10 +47100,10 @@ body.mobile-tablet-device .pos-keyboard-btn{
         handleSaveNoticeLink();
       }
       else if(action === 'select-order-menu'){
-        runOrderMenuSuggestionAction(btn);
+        runOrderMenuSuggestionAction(btn, event);
       }
       else if(action === 'select-soldout-order-menu'){
-        runOrderMenuSuggestionAction(btn);
+        runOrderMenuSuggestionAction(btn, event);
       }
       else if(action === 'select-edit-order-menu' || action === 'select-soldout-edit-order-menu'){
         event.preventDefault();
