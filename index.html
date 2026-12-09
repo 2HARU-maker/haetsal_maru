@@ -11526,8 +11526,8 @@ window.HaetsalFullscreen = (function(){
 </script>
 <script>
 window.HaetsalRuntimeGuard = (function(){
-  const APP_BUILD_NUMBER = 202612092331;
-  const APP_BUILD_LABEL = '20261209_2331';
+  const APP_BUILD_NUMBER = 202612100036;
+  const APP_BUILD_LABEL = '20261210_0036';
   const WRITE_SCHEMA_VERSION = 5;
   const IDLE_LIMIT_MS = 3 * 60 * 60 * 1000;
   const ACTIVITY_KEY = 'haetsalmaru_last_activity_at_v1';
@@ -22184,6 +22184,7 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
         applyVerifiedCouponBalancesToStateUsers('live-document-sync');
         if(opts.deferRender !== true){
           renderAfterRemoteOrderSync(sourceLabel || 'live-document-sync', {
+            orderEditListAdded:added > 0,
             orderEditUrgentIds:remoteLifecycleTransitions.map(item => String(item && item.orderId || '')).filter(Boolean)
           });
         }
@@ -22246,6 +22247,7 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
       const shouldRender = opts.authorityChanged === true || result.statisticsChanged === true || Number(result && result.count || 0) > 0;
       if(shouldRender && isDashboardView()){
         renderAfterRemoteOrderSync(sourceLabel || 'live-document-sync', {
+          orderEditListAdded:opts.orderEditListAdded === true || Number(result.added || 0) > 0,
           orderEditUrgentIds:Array.isArray(result.remoteLifecycleOrderIds) ? result.remoteLifecycleOrderIds : []
         });
       }
@@ -40823,7 +40825,8 @@ body.mobile-tablet-device .pos-keyboard-btn{
         return;
       }
       if(!orderEditUrgent && (isOrderEditInputFocusedForRemoteRender() || orderEditInputIsComposing)){
-        if(isDashboardView() && state.dashboardTab === 'ORDERS' && Array.isArray(opts.orderEditUrgentIds) && opts.orderEditUrgentIds.length){
+        if(isDashboardView() && state.dashboardTab === 'ORDERS'
+          && (opts.orderEditListAdded === true || (Array.isArray(opts.orderEditUrgentIds) && opts.orderEditUrgentIds.length))){
           preserveRemoteOrderEditModalId = editingOrderId;
           render();
           return;
@@ -65034,6 +65037,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
             });
             return;
           }
+          let addedOrderCards = false;
           const isInitialSnapshot = !initialSnapshotReceived;
           if(snapshotIsHealthy) initialSnapshotReceived = true;
           const statisticsScope = getOrderStatisticsScope();
@@ -65180,7 +65184,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
               window.OrderModule.finishCurrentDayLiveOrderSnapshot(
                 unappliedOrders,
                 '오늘 주문별 실시간 저장소',
-                { ...snapshotMetadata, authorityChanged, statisticsScope, statisticsOrders:statisticsOrders(verifiedOrders), statisticsOrderIds:verifiedOrders.map(value => String((value.order || value).id || value.orderId || "")) }
+                { ...snapshotMetadata, authorityChanged, orderEditListAdded:addedOrderCards, statisticsScope, statisticsOrders:statisticsOrders(verifiedOrders), statisticsOrderIds:verifiedOrders.map(value => String((value.order || value).id || value.orderId || "")) }
               );
               rememberAppliedOrders(unappliedOrders);
             }
@@ -65205,7 +65209,8 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
               }
               return;
             }
-            window.HaetsalOrderLiveQueue.receiveLiveOrderDocs(unappliedOrders, '확인된 주문별 실시간 상태', { ...snapshotMetadata, hasPendingWrites:false, statisticsScope, statisticsOrders:statisticsOrders(unappliedOrders) });
+            const applied = window.HaetsalOrderLiveQueue.receiveLiveOrderDocs(unappliedOrders, '확인된 주문별 실시간 상태', { ...snapshotMetadata, hasPendingWrites:false, statisticsScope, statisticsOrders:statisticsOrders(unappliedOrders) });
+            addedOrderCards = addedOrderCards || Number(applied && applied.added || 0) > 0;
             rememberAppliedOrders(unappliedOrders);
           };
           if(changedLiveOrders.length && window.HaetsalOrderLiveQueue && typeof window.HaetsalOrderLiveQueue.receiveLiveOrderDocs === 'function'){
