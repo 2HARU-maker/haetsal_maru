@@ -48,6 +48,8 @@ jobs:
         run: node .github/scripts/test_first_touch.cjs
       - name: Check measurement busy and independently verified order updates
         run: node .github/scripts/test_completion_receive.cjs
+      - name: Check new order cards while preserving the active editor
+        run: node .github/scripts/test_live_card_during_edit.cjs
       - name: Check original cancellation and isolated delivery-record repair
         run: node .github/scripts/test_cancel_reconciliation.cjs
       - name: Check original message results and recipient scope isolation
