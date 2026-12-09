@@ -50,6 +50,8 @@ jobs:
         run: node .github/scripts/test_completion_receive.cjs
       - name: Check original cancellation and isolated delivery-record repair
         run: node .github/scripts/test_cancel_reconciliation.cjs
+      - name: Check original message results and recipient scope isolation
+        run: node .github/scripts/test_user_messages.cjs
       - name: Check confirmed stage history and cycle-bound retries
         run: node .github/scripts/test_completed_stage_history.cjs
       - name: Check work scroll and delayed restoration ownership
