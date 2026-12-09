@@ -39,7 +39,7 @@ jobs:
       - name: Check history storage round trips
         run: node .github/scripts/test_history_storage_roundtrip.cjs
       - name: Check coupon selection and quantity validation
-        run: node .github/scripts/test_coupon_grant.cjs
+        run: node .github/scripts/test_coupon_grant.cjs && node .github/scripts/test_coupon_receipts.cjs && node .github/scripts/test_coupon_receipt_transaction.cjs
       - name: Check tablet order cup display and item selection
         run: node .github/scripts/test_tablet_order_editor.cjs
       - name: Check phone menu tap completion and in-flow submit bar
