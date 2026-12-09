@@ -11,8 +11,13 @@ function extract(name) {
 }
 let passed = 0;
 const state = {couponAmount: '30', selectedUserIds:['one'], couponAction:'CHARGE', couponReason:'재료비 후원', customReason:'', bulkCouponChangeInFlight:false};
+state.couponModalContext={ownerKey:'synthetic-owner',sessionKey:'synthetic-session',pending:null};
 const controls = {input:{value:'30', setCustomValidity(value){this.error=value;}, reportValidity(){this.reported=true;}}, confirm:{disabled:false}};
 const context = vm.createContext({state, modalRoot:{querySelector: selector => selector === '#couponAmount' ? controls.input : controls.confirm}, window:{confirm:()=>false}, showMessage:()=>{throw Error('Unexpected validation message');}});
+Object.assign(context,{getPendingCouponGrantKey:()=> 'synthetic-owner',readPendingCouponGrant:()=>null,writePendingCouponGrant:()=>{},applyCouponGrantResult:(result,rows)=>{for(const serverUser of result.users||[]){const user=context.getUserById(serverUser.id);if(user)context.applyAuthoritativeCouponUser(user,serverUser);}for(const row of rows){if((result.saved||[]).some(v=>v.id===row.history.id)&&!state.logs.some(log=>log.id===row.log.id))state.logs.push(row.log);}state.couponHistory=context.mergeCouponHistoryRecords(state.couponHistory,result.saved||[]);}});
+context.refreshPendingCouponGrant=c=>c.pending;
+context.window.HaetsalCouponBalanceGuard={getSessionKey:()=> 'synthetic-session'};
+context.window.localStorage={removeItem:()=>{}};
 for(const name of ['getCouponAmountValue','updateCouponAmountControls','stepCouponAmount','handleBulkCouponChange']) vm.runInContext(extract(name), context);
 function test(name, check){check(); passed++;}
 test('typed 30 and minus plus retain 29 then 30 without replacing input', () => {
@@ -53,18 +58,21 @@ test('select all and empty selection update existing controls', () => {
   state.logs=[];state.couponHistory=[];
   Object.assign(context,{
     render:()=>{},captureAdminCouponChangeSnapshot:()=>({}),getUserById:()=>user,
+    getCouponBalanceVersion:()=>3,
     prepareCouponBalanceMutation:async()=>({currentCoupons:20,expectedVersion:3}),uid:()=> 'synthetic-confirm-once',
     getCurrentActorLabel:()=> '관리자',normalizeCouponHistoryRecord:record=>record,ORDER_APP_VERSION:'synthetic',
-    applyAuthoritativeCouponUser:(target,value)=>Object.assign(target,value),mergeCouponHistoryRecords:(existing,records)=>existing.concat(records),
+    applyAuthoritativeCouponUser:(target,value)=>Object.assign(target,value),mergeCouponHistoryRecords:(existing,records)=>Array.from(new Map(existing.concat(records).map(row=>[row.id,row])).values()),
     applyAuthoritativeSharedCouponData:()=>{},markImportantFullBackupPending:()=>{},saveData:()=>{backupCalls++;},
     showMessage:()=>{},restoreAdminCouponChangeSnapshot:()=>{throw Error('Unexpected rollback');}
   });
   context.window.confirm=()=>{confirmations++;return true;};
-  context.window.HaetsalCouponBalanceGuard={readUser:()=>{},applyMutationsWithEvents:async(mutations,records)=>{
+  context.window.HaetsalCouponBalanceGuard.validateMutationsWithEvents=()=>{};
+  context.window.HaetsalCouponBalanceGuard={validateMutationsWithEvents:()=>{},readUser:()=>{},applyMutationsWithEvents:async(mutations,records)=>{
     commitCalls++;assert.equal(mutations.length,1);assert.equal(mutations[0].userId,'one');assert.equal(mutations[0].nextCoupons,50);assert.equal(records[0].amount,30);
     await new Promise(resolve=>{release=resolve;});return{ok:true,commitConfirmed:true,commitStatus:'COMMIT_CONFIRMED',users:[{...user,coupons:50}],saved:records};
-  }};
+  },getSessionKey:()=> 'synthetic-session',readMutationResults:async()=>commitCalls ? {users:[{...user,coupons:50}],saved:[{id:'coupon_log_synthetic-confirm-once',userId:'one'}],missingUserIds:[]} : {users:[user],saved:[],missingUserIds:['one']}};
   const first=context.handleBulkCouponChange();await Promise.resolve();assert.equal(state.bulkCouponChangeInFlight,true);
+  for(let i=0;i<10&&!release;i++)await Promise.resolve();
   await context.handleBulkCouponChange();assert.equal(confirmations,2);assert.equal(commitCalls,1);passed++;
   release();await first;assert.equal(user.coupons,50);assert.equal(state.logs.length,1);assert.equal(state.couponHistory.length,1);assert.equal(backupCalls,1);assert.equal(state.bulkCouponChangeInFlight,false);passed++;
   console.log('PASS coupon grant controls: '+passed+' checks; isolated product functions, no SDK/UI claim');

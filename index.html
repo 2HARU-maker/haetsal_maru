@@ -11526,8 +11526,8 @@ window.HaetsalFullscreen = (function(){
 </script>
 <script>
 window.HaetsalRuntimeGuard = (function(){
-  const APP_BUILD_NUMBER = 202612091959;
-  const APP_BUILD_LABEL = '20261209_1959';
+  const APP_BUILD_NUMBER = 202612092105;
+  const APP_BUILD_LABEL = '20261209_2105';
   const WRITE_SCHEMA_VERSION = 5;
   const IDLE_LIMIT_MS = 3 * 60 * 60 * 1000;
   const ACTIVITY_KEY = 'haetsalmaru_last_activity_at_v1';
@@ -12438,6 +12438,7 @@ window.HaetsalSharedStore = (function(){
       delete next[OMIT_COUPON_FIELDS_FLAG];
       const source = findMatchingUser(sourceList, next);
       if(source){
+        if(opts.preserveNewerTarget && Number(next.couponBalanceVersion || 0) > Number(source.couponBalanceVersion || 0)) return next;
         if(hasOwnRecordField(source, 'coupons')){
           copyCouponFields(next, source);
         }else if(opts.preserveSourceAbsence){
@@ -12748,7 +12749,7 @@ window.HaetsalSharedStore = (function(){
 
     let exportedUsers = exportOrderUsers(filterDeletedSharedUsers(shared, shared.users));
     if(couponMode === 'order-data-source'){
-      exportedUsers = preserveCouponFieldsFromSource(exportedUsers, Array.isArray(localData.users) ? localData.users : []);
+      exportedUsers = preserveCouponFieldsFromSource(exportedUsers, Array.isArray(localData.users) ? localData.users : [], { preserveNewerTarget:true });
     }
 
     return {
@@ -12873,7 +12874,10 @@ window.HaetsalSharedStore = (function(){
     return (Array.isArray(sharedUsers) ? sharedUsers : []).map(user => {
       const localMatch = findMatchingUser(localList, user);
       const next = toSharedUser(user);
-      if(localMatch){
+      // A confirmed newer wallet must survive an older order_data user mirror.
+      const newerSharedCoupon = localMatch && couponMode === 'preserve-local'
+        && Number(next.couponBalanceVersion || 0) > Number(localMatch.couponBalanceVersion || 0);
+      if(localMatch && !newerSharedCoupon){
         applyCouponFields(next, localMatch, { couponMode: couponMode === 'preserve-local' ? 'force-record' : couponMode });
       }
       if(localMatch && !str(next.defaultLocation) && str(localMatch.defaultLocation)){
@@ -16208,6 +16212,7 @@ window.HaetsalSharedStore = (function(){
 
     function applyAuthoritativeCouponUser(localUser, serverUser){
       if(!localUser || !serverUser) return localUser;
+      if(getCouponBalanceVersion(serverUser) < getCouponBalanceVersion(localUser)) return localUser;
       localUser.coupons = Number(serverUser.coupons || 0);
       localUser.couponsUpdatedAt = String(serverUser.couponsUpdatedAt || '');
       localUser.couponBalanceVersion = getCouponBalanceVersion(serverUser);
@@ -31966,6 +31971,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
       const allVisibleSelected = visibleUsers.length > 0 && visibleUsers.every(user => selectedUserIds.includes(user.id));
 
       return `
+        ${renderPendingCouponGrantNotice()}
         <table class="admin-users-compact-table">
           <thead>
             <tr>
@@ -36106,150 +36112,198 @@ body.mobile-tablet-device .pos-keyboard-btn{
       updateCouponAmountControls();
     }
 
+    function getPendingCouponGrantKey(){
+      const guard = window.HaetsalCouponBalanceGuard;
+      const owner = guard && typeof guard.getOwnerId === 'function' ? guard.getOwnerId() : '';
+      if(!owner) throw new Error('확인된 관리자 로그인 후 쿠폰 지급 결과를 확인해주세요.');
+      return 'haetsal_pending_coupon_grant_' + encodeURIComponent(owner) + ':';
+    }
+
+    function readPendingCouponGrant(){
+      const prefix = getPendingCouponGrantKey();
+      const keys = Object.keys(window.localStorage).filter(key => key.startsWith(prefix)).sort();
+      const key = keys[0];
+      const raw = key ? window.localStorage.getItem(key) : '';
+      if(!raw) return null;
+      const batch = JSON.parse(raw);
+      if(!batch || batch.version !== 1 || !Array.isArray(batch.rows) || !batch.rows.length || batch.rows.length > 449
+        || !batch.id || key !== prefix + batch.id
+        || !Number.isSafeInteger(batch.amount) || batch.amount < 1
+        || !['CHARGE','DEDUCT'].includes(batch.action)
+        || new Set(batch.rows.map(row => row.mutation && row.mutation.userId)).size !== batch.rows.length
+        || batch.rows.some(row => !row.mutation || !row.history || !row.log
+          || row.mutation.userId !== row.history.userId || row.log.userId !== row.history.userId
+          || row.history.id !== 'coupon_log_' + row.log.id
+          || row.history.amount !== batch.amount || row.history.reason !== batch.reason)){
+        throw new Error('보존된 쿠폰 요청을 읽지 못했습니다. 새 지급을 중단하고 원래 요청을 확인해주세요.');
+      }
+      return batch;
+    }
+
+    function serializeCouponGrantIntent(batch){
+      const intent = {...batch};
+      delete intent.integrityIssue;
+      return JSON.stringify(intent);
+    }
+
+    function refreshPendingCouponGrant(context){
+      const pending = context.pending;
+      if(!pending) return null;
+      const raw = window.localStorage.getItem(context.ownerKey + pending.id);
+      if(raw){
+        const stored = JSON.parse(raw);
+        if(serializeCouponGrantIntent(stored) !== serializeCouponGrantIntent(pending)) throw new Error('원래 쿠폰 요청 내용이 변경되어 지급을 중단했습니다.');
+        if(stored.integrityIssue === true) context.pending = {...pending,integrityIssue:true};
+      }
+      return context.pending;
+    }
+
+    function writePendingCouponGrant(batch){
+      const key = getPendingCouponGrantKey() + batch.id;
+      const value = JSON.stringify(batch);
+      const previous = window.localStorage.getItem(key);
+      if(previous && previous !== value){
+        if(batch.integrityIssue !== true || serializeCouponGrantIntent(JSON.parse(previous)) !== serializeCouponGrantIntent(batch)) throw new Error('원래 쿠폰 요청 내용이 변경되어 지급을 중단했습니다.');
+      }
+      window.localStorage.setItem(key, value);
+      if(window.localStorage.getItem(key) !== value) throw new Error('원래 쿠폰 요청을 보존하지 못했습니다. 지급하지 않았습니다.');
+    }
+
+    function openCouponGrantModal(){
+      try{
+        const ownerKey = getPendingCouponGrantKey();
+        const sessionKey = window.HaetsalCouponBalanceGuard.getSessionKey();
+        const pending = readPendingCouponGrant();
+        if(pending){
+          state.selectedUserIds = pending.rows.map(row => row.mutation.userId);
+          state.couponAmount = String(pending.amount);
+          state.couponAction = pending.action;
+          state.couponReason = '기타';
+          state.customReason = pending.reason;
+        }
+        if(state.selectedUserIds.length === 0){ showMessage('선택된 사용자가 없습니다.'); return; }
+        // Bind this window to its original intent, even if another tab clears the WAL.
+        state.couponModalContext = {ownerKey,sessionKey,pending};
+        state.showCouponModal = true;
+        render();
+      }catch(error){ showMessage(error.message); }
+    }
+
+    function renderPendingCouponGrantNotice(){
+      try{
+        const pending = readPendingCouponGrant();
+        if(!pending) return '';
+        return `<div class="help-note" role="status">이전 쿠폰 ${pending.action === 'CHARGE' ? '추가' : '차감'} 요청 ${pending.rows.length}명 · ${pending.amount}장 · ${escapeHtml(pending.reason)}: ${pending.integrityIssue ? '서버 잔액 불일치가 확인되어 추가 지급을 중단했습니다.' : '결과 확인이 남아 있습니다.'} <button class="btn btn-outline" data-action="open-bulk-coupon">원래 지급 결과 확인</button></div>`;
+      }catch(error){ return ''; }
+    }
+
+    function applyCouponGrantResult(result, rows){
+      (result.users || []).forEach(serverUser => {
+        const user = getUserById(serverUser.id);
+        if(user) applyAuthoritativeCouponUser(user, serverUser);
+      });
+      const saved = Array.isArray(result.saved) ? result.saved : [];
+      const confirmed = new Set(saved.map(record => String(record.id || '')));
+      rows.forEach(row => {
+        const receipt = saved.find(record => String(record.id) === String(row.history.id));
+        if(confirmed.has(String(row.history.id)) && !(state.logs || []).some(log => log.id === row.log.id)) state.logs.push({...row.log,timestamp:receipt.timestamp,remainingCoupons:receipt.remainingCoupons});
+      });
+      state.couponHistory = mergeCouponHistoryRecords(state.couponHistory, saved);
+      state.userCouponCloudRecordsByUserId = state.userCouponCloudRecordsByUserId || {};
+      saved.forEach(record => {
+        const key = String(record.userId || '');
+        state.userCouponCloudRecordsByUserId[key] = mergeCouponHistoryRecords(state.userCouponCloudRecordsByUserId[key] || [], [record]);
+      });
+      applyAuthoritativeSharedCouponData(result);
+    }
+
     async function handleBulkCouponChange(){
       if(state.bulkCouponChangeInFlight) return;
-      const selectedUserIds = Array.from(new Set((Array.isArray(state.selectedUserIds) ? state.selectedUserIds : []).map(id => String(id || '')).filter(Boolean)));
-      const couponAmount = getCouponAmountValue();
-      const couponAction = String(state.couponAction || 'CHARGE');
-      const couponReason = String(state.couponReason || '');
-      const customReason = String(state.customReason || '').trim();
-      if(selectedUserIds.length === 0){ showMessage('선택된 사용자가 없습니다.'); return; }
+      let pending, ownerKey, sessionKey;
+      const context = state.couponModalContext;
+      try{
+        ownerKey = getPendingCouponGrantKey();
+        sessionKey = window.HaetsalCouponBalanceGuard.getSessionKey();
+        if(!context || context.ownerKey !== ownerKey || context.sessionKey !== sessionKey) throw new Error('쿠폰 지급창을 다시 열어 로그인과 원래 요청을 확인해주세요.');
+        pending = refreshPendingCouponGrant(context);
+        if(!pending && readPendingCouponGrant()) throw new Error('다른 창의 원래 쿠폰 요청이 남아 있습니다. 지급창을 다시 열어 먼저 확인해주세요.');
+      }
+      catch(error){ showMessage(error.message); return; }
+      const selectedUserIds = pending ? pending.rows.map(row => row.mutation.userId)
+        : Array.from(new Set((Array.isArray(state.selectedUserIds) ? state.selectedUserIds : []).map(id => String(id || '')).filter(Boolean)));
+      const couponAmount = pending ? pending.amount : getCouponAmountValue();
+      const couponAction = pending ? pending.action : String(state.couponAction || 'CHARGE');
+      const finalReason = pending ? pending.reason : (state.couponReason === '기타' ? String(state.customReason || '').trim() : String(state.couponReason || ''));
+      if(!selectedUserIds.length){ showMessage('선택된 사용자가 없습니다.'); return; }
+      if(selectedUserIds.length > 449){ showMessage('쿠폰 지급은 한 번에 최대 449명까지 가능합니다. 대상을 나누어 선택해주세요.'); return; }
       if(couponAmount === null){ updateCouponAmountControls(); modalRoot.querySelector('#couponAmount')?.reportValidity(); return; }
-      const finalReason = couponReason === '기타' ? customReason : couponReason;
-      if(couponReason === '기타' && !finalReason){ showMessage('사유를 입력하세요.'); return; }
+      if(!finalReason){ showMessage('사유를 입력하세요.'); return; }
       const isCharge = couponAction === 'CHARGE';
-      if(!window.confirm(`선택한 ${selectedUserIds.length}명의 사용자에게 ${couponAmount}장의 쿠폰을 ${isCharge ? '추가' : '차감'}하시겠습니까?
-사유: ${finalReason}`)) return;
-
+      if(!window.confirm(pending ? '이전 쿠폰 요청의 대상 ' + selectedUserIds.length + '명 · ' + couponAmount + '장 ' + (isCharge ? '추가' : '차감') + ' · 사유: ' + finalReason + '\n원래 영수증을 먼저 확인하고 미적용 대상만 처리하시겠습니까?'
+        : '선택한 ' + selectedUserIds.length + '명의 사용자에게 ' + couponAmount + '장의 쿠폰을 ' + (isCharge ? '추가' : '차감') + '하시겠습니까?\n사유: ' + finalReason)) return;
       state.bulkCouponChangeInFlight = true;
       render();
-      const changeSnapshot = captureAdminCouponChangeSnapshot(selectedUserIds);
-      const now = new Date().toISOString();
-      let batchResult = null;
+      const isCurrent = () => getPendingCouponGrantKey() === ownerKey && window.HaetsalCouponBalanceGuard.getSessionKey() === sessionKey;
       try{
         const guard = window.HaetsalCouponBalanceGuard;
-        if(!guard || typeof guard.readUser !== 'function' || typeof guard.applyMutationsWithEvents !== 'function') throw new Error('쿠폰 잔액 서버 확인 모듈이 준비되지 않았습니다.');
-        const preparedRows = [];
-        for(const userId of selectedUserIds){
-          const user = getUserById(userId);
-          if(!user) continue;
-          const prepared = await prepareCouponBalanceMutation(user, '관리자 일괄 쿠폰 변경');
-          if(!prepared) throw new Error('서버 최신 잔액을 반영했습니다. 일괄 변경을 다시 시도해주세요.');
-          const delta = isCharge ? couponAmount : -couponAmount;
-          const nextCoupons = Number(prepared.currentCoupons || 0) + delta;
-          const logId = uid('log');
-          const couponLog = {
-            id: logId,
-            userId:user.id,
-            action:isCharge ? 'CHARGE_COUPON' : 'DEDUCT_COUPON',
-            amount:couponAmount,
-            reason:finalReason,
-            changedBy:getCurrentActorLabel(),
-            timestamp:now,
-            remainingCoupons:nextCoupons
-          };
-          const history = normalizeCouponHistoryRecord({
-            id:'coupon_log_' + couponLog.id,
-            type:isCharge ? 'COUPON_CHARGE' : 'COUPON_DEDUCT',
-            userId:user.id,
-            userName:user.name || '',
-            userDept:user.dept || user.department || '',
-            timestamp:now,
-            amount:couponAmount,
-            delta,
-            beforeCoupons:Number(prepared.currentCoupons || 0),
-            remainingCoupons:nextCoupons,
-            reason:couponLog.reason,
-            changedBy:couponLog.changedBy,
-            sourceLogId:couponLog.id,
-            source:'bulk-coupon-change',
-            createdAtClient:now,
-            appVersion:ORDER_APP_VERSION
-          });
-          if(!history) throw new Error('관리자 쿠폰 기록 형식을 확인하지 못했습니다.');
-          preparedRows.push({ user, prepared, delta, nextCoupons, couponLog, history });
+        if(!guard || typeof guard.applyMutationsWithEvents !== 'function' || typeof guard.readMutationResults !== 'function' || typeof guard.validateMutationsWithEvents !== 'function') throw new Error('쿠폰 결과 확인 모듈이 준비되지 않았습니다.');
+        if(!pending){
+          const now = new Date().toISOString(), rows = [];
+          for(const userId of selectedUserIds){
+            const user = getUserById(userId);
+            if(!user) throw new Error('지급 대상을 찾을 수 없습니다: ' + userId);
+            const prepared = await prepareCouponBalanceMutation(user, '관리자 일괄 쿠폰 변경');
+            if(!isCurrent()) return;
+            if(!prepared) throw new Error('서버 최신 잔액을 반영했습니다. 지급 전 내용을 확인해주세요.');
+            const delta = isCharge ? couponAmount : -couponAmount, nextCoupons = Number(prepared.currentCoupons || 0) + delta;
+            const log = {id:uid('log'),userId,action:isCharge ? 'CHARGE_COUPON' : 'DEDUCT_COUPON',amount:couponAmount,reason:finalReason,changedBy:getCurrentActorLabel(),timestamp:now,remainingCoupons:nextCoupons};
+            const history = normalizeCouponHistoryRecord({id:'coupon_log_' + log.id,type:isCharge ? 'COUPON_CHARGE' : 'COUPON_DEDUCT',userId,userName:user.name || '',userDept:user.dept || user.department || '',timestamp:now,amount:couponAmount,delta,beforeCoupons:Number(prepared.currentCoupons || 0),remainingCoupons:nextCoupons,reason:finalReason,changedBy:log.changedBy,sourceLogId:log.id,source:'bulk-coupon-change',createdAtClient:now,appVersion:ORDER_APP_VERSION});
+            if(!history) throw new Error('쿠폰 기록 형식을 확인하지 못했습니다.');
+            const mutation = {userId,expectedCoupons:Number(prepared.currentCoupons || 0),expectedCouponsUpdatedAt:String(prepared.expectedCouponsUpdatedAt || ''),expectedVersion:Number(prepared.expectedVersion || 0),expectedLastRecalcRunId:String(prepared.expectedLastRecalcRunId || ''),nextCoupons,updatedAt:now,operationId:'admin-bulk:' + log.id};
+            rows.push({mutation,history,log});
+          }
+          pending = {version:1,id:rows[0].history.id,amount:couponAmount,action:couponAction,reason:finalReason,rows};
+          guard.validateMutationsWithEvents(rows.map(row => row.mutation), rows.map(row => row.history));
+          writePendingCouponGrant(pending);
+          context.pending = pending;
         }
-        if(!preparedRows.length) throw new Error('변경할 사용자를 찾을 수 없습니다.');
-        batchResult = await guard.applyMutationsWithEvents(preparedRows.map(row => ({
-          userId:String(row.user.id || ''),
-          expectedCoupons:Number(row.prepared.currentCoupons || 0),
-          expectedCouponsUpdatedAt:String(row.prepared.expectedCouponsUpdatedAt || ''),
-          expectedVersion:Number(row.prepared.expectedVersion || 0),
-          expectedLastRecalcRunId:String(row.prepared.expectedLastRecalcRunId || ''),
-          nextCoupons:row.nextCoupons,
-          updatedAt:now,
-          operationId:`admin-bulk:${String(row.user.id || '')}:${now}`
-        })), preparedRows.map(row => row.history), { reason:'admin-coupon-bulk-change' });
-        if(batchResult && batchResult.commitStatus === 'COMMIT_CONFIRMED_BUT_DATA_MISMATCH'){
-          throw batchResult.verificationError || new Error('쿠폰 지급 후 서버 저장 결과가 요청과 일치하지 않습니다.');
+        // Original receipts precede every new write, including after browser restart.
+        let result = await guard.readMutationResults(pending.rows.map(row => row.mutation), pending.rows.map(row => row.history));
+        if(!isCurrent()) return;
+        pending = refreshPendingCouponGrant(context);
+        applyCouponGrantResult(result, pending.rows);
+        if(pending.integrityIssue) throw new Error('원래 지급의 잔액 불일치가 확인되어 있습니다. 추가 지급 없이 원장과 잔액을 별도로 확인해야 합니다.');
+        const missing = new Set(result.missingUserIds || []);
+        if(missing.size){
+          const rows = pending.rows.filter(row => missing.has(row.mutation.userId));
+          const applied = await guard.applyMutationsWithEvents(rows.map(row => row.mutation), rows.map(row => row.history), {reason:'admin-coupon-bulk-change'});
+          if(!isCurrent()) return;
+          if(applied && applied.commitStatus === 'COMMIT_CONFIRMED_BUT_DATA_MISMATCH'){
+            pending = {...pending,integrityIssue:true};
+            context.pending = pending;
+            writePendingCouponGrant(pending);
+            applyCouponGrantResult(applied, rows);
+            throw new Error('원래 지급은 서버에서 확정됐지만 잔액 검증이 일치하지 않습니다. 재지급하지 않고 요청을 보존했습니다.');
+          }
+          applyCouponGrantResult(applied, rows);
+          // Acknowledged writes and verified ledger visibility are separate states.
+          result = await guard.readMutationResults(pending.rows.map(row => row.mutation), pending.rows.map(row => row.history));
+          if(!isCurrent()) return;
+          pending = refreshPendingCouponGrant(context);
+          applyCouponGrantResult(result, pending.rows);
         }
-        const resultById = new Map((batchResult.users || []).map(user => [String(user.id || ''), user]));
-        preparedRows.forEach(row => {
-          const serverUser = resultById.get(String(row.user.id || ''));
-          if(serverUser) applyAuthoritativeCouponUser(row.user, serverUser);
-          row.user.updatedAt = now;
-          state.logs.push(row.couponLog);
-        });
-        const savedHistoryRecords = Array.isArray(batchResult.saved) && batchResult.saved.length
-          ? batchResult.saved
-          : preparedRows.map(row => row.history);
-        state.couponHistory = mergeCouponHistoryRecords(state.couponHistory, savedHistoryRecords);
-        state.userCouponCloudRecordsByUserId = state.userCouponCloudRecordsByUserId || {};
-        savedHistoryRecords.forEach(record => {
-          const key = String((record && record.userId) || '');
-          if(!key) return;
-          state.userCouponCloudRecordsByUserId[key] = mergeCouponHistoryRecords(
-            state.userCouponCloudRecordsByUserId[key] || [],
-            [record]
-          );
-        });
-        applyAuthoritativeSharedCouponData(batchResult);
-        if(batchResult.commitStatus !== 'COMMIT_CONFIRMED_BUT_READ_UNAVAILABLE'){
-          markImportantFullBackupPending('admin-coupon-bulk-change-important-backup');
-          saveData({ reason:'admin-coupon-bulk-change', forceFullBackup:true });
-        }
+        pending = refreshPendingCouponGrant(context);
+        if(pending.integrityIssue) throw new Error('원래 지급의 잔액 불일치 기록이 남아 있습니다. 추가 지급 없이 원장과 잔액을 별도로 확인해야 합니다.');
+        if((result.missingUserIds || []).length) throw new Error('일부 대상의 원래 쿠폰 영수증이 미확인입니다.');
+        window.localStorage.removeItem(ownerKey + pending.id);
+        markImportantFullBackupPending('admin-coupon-bulk-change-important-backup');
+        saveData({reason:'admin-coupon-bulk-change',forceFullBackup:true});
         state.showCouponModal = false;
         state.selectedUserIds = [];
-        showMessage('쿠폰 조정이 완료되었습니다.');
+        showMessage((result.rejectedUserIds || []).length ? '원래 지급 결과를 확인했습니다. 지급되지 않은 삭제 대상 ' + result.rejectedUserIds.length + '명은 처리하지 않았습니다.' : (result.missingBalanceUserIds || []).length ? '원래 지급 영수증을 확인했습니다. 삭제된 사용자의 현재 잔액은 확인할 수 없습니다.' : '쿠폰 지급 결과와 대상별 기록을 확인했습니다.');
       }catch(error){
-        const transactionCommitted = !!(batchResult && batchResult.commitConfirmed === true);
-        const payoutConfirmed = !!(transactionCommitted
-          && batchResult.ok === true
-          && batchResult.commitStatus !== 'COMMIT_CONFIRMED_BUT_DATA_MISMATCH');
-        if(!transactionCommitted) restoreAdminCouponChangeSnapshot(changeSnapshot);
-        if(transactionCommitted){
-          try{
-            if(Array.isArray(batchResult.users)){
-              batchResult.users.forEach(serverUser => {
-                const localUser = getUserById(serverUser.id);
-                if(localUser) applyAuthoritativeCouponUser(localUser, serverUser);
-              });
-              applyAuthoritativeSharedCouponData(batchResult);
-            }
-            if(Array.isArray(batchResult.saved) && batchResult.saved.length){
-              state.couponHistory = mergeCouponHistoryRecords(state.couponHistory, batchResult.saved);
-              state.userCouponCloudRecordsByUserId = state.userCouponCloudRecordsByUserId || {};
-              batchResult.saved.forEach(record => {
-                const key = String((record && record.userId) || '');
-                if(!key) return;
-                state.userCouponCloudRecordsByUserId[key] = mergeCouponHistoryRecords(
-                  state.userCouponCloudRecordsByUserId[key] || [],
-                  [record]
-                );
-              });
-            }
-          }catch(recoveryError){
-            console.error('확정된 관리자 일괄 쿠폰 조정의 로컬 후속 반영 실패', recoveryError);
-          }
-        }
-        console.error('관리자 일괄 쿠폰 조정 저장 실패', error);
-        if(payoutConfirmed){
-          state.showCouponModal = false;
-          state.selectedUserIds = [];
-          showMessage('쿠폰 조정이 완료되었습니다.');
-        }else if(!String(error && error.message || '').includes('최신 잔액을 반영')){
-          showMessage('관리자 일괄 쿠폰 조정을 완료하지 못했습니다.');
-        }
+        console.error('원래 쿠폰 지급 결과 확인 실패', error);
+        try{ if(isCurrent()) showMessage('쿠폰 결과를 모두 확인하지 못했습니다. 새로 지급하지 말고 다시 확정해 원래 요청을 확인해주세요. ' + String(error.message || '')); }catch(sessionError){}
       }finally{
         state.bulkCouponChangeInFlight = false;
         render();
@@ -41633,7 +41687,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
         }
       }
       const couponModalKey = state.showCouponModal && state.appRole === 'ADMIN' && state.currentView === 'ADMIN_DASHBOARD'
-        ? JSON.stringify([state.selectedUserIds, state.couponAction, state.couponReason, state.bulkCouponChangeInFlight]) : '';
+        ? JSON.stringify([state.selectedUserIds, state.couponAction, state.couponReason, state.bulkCouponChangeInFlight, state.couponModalContext?.pending?.id]) : '';
       // Shared updates must keep the native select and composing input attached.
       if(!preserveEditModal && (!couponModalKey || couponModalKey !== renderedCouponModalKey || !modalRoot.querySelector('#couponReason'))){
         modalRoot.innerHTML = renderModals();
@@ -45630,33 +45684,38 @@ body.mobile-tablet-device .pos-keyboard-btn{
       }
 
       if(state.showCouponModal){
+        const pendingCoupon = state.couponModalContext && state.couponModalContext.pending;
+        const couponForm = pendingCoupon ? {couponAction:pendingCoupon.action,couponAmount:String(pendingCoupon.amount),couponReason:'기타',customReason:pendingCoupon.reason} : state;
         html += modalShell(`
           <div class="modal-head"><h3>🎟️ 쿠폰 지급</h3><button class="modal-close" data-action="close-coupon-modal" ${state.bulkCouponChangeInFlight ? 'disabled' : ''}>❌</button></div>
           <div class="help-note" style="background:#f9fafb;padding:10px 12px;border-radius:14px;border:1px solid #eee;margin-bottom:14px">선택된 사용자 <strong style="color:#d97706">${state.selectedUserIds.length}명</strong>에게 일괄 적용됩니다.</div>
+          ${pendingCoupon ? `<div class="help-note" role="status">원래 ${pendingCoupon.action === 'CHARGE' ? '추가' : '차감'} 요청의 결과를 확인합니다. 대상·수량·사유는 변경할 수 없습니다.</div>` : ''}
+          <fieldset style="border:0;padding:0;margin:0;min-width:0" ${pendingCoupon || state.bulkCouponChangeInFlight ? 'disabled' : ''}>
           <div class="row" style="margin-bottom:12px">
-            <button class="btn ${state.couponAction === 'CHARGE' ? 'btn-blue' : 'btn-outline'}" data-action="set-coupon-action" data-value="CHARGE">➕ 추가</button>
-            <button class="btn ${state.couponAction === 'DEDUCT' ? 'btn-rose' : 'btn-outline'}" data-action="set-coupon-action" data-value="DEDUCT">➖ 차감</button>
+            <button class="btn ${couponForm.couponAction === 'CHARGE' ? 'btn-blue' : 'btn-outline'}" data-action="set-coupon-action" data-value="CHARGE">➕ 추가</button>
+            <button class="btn ${couponForm.couponAction === 'DEDUCT' ? 'btn-rose' : 'btn-outline'}" data-action="set-coupon-action" data-value="DEDUCT">➖ 차감</button>
           </div>
           <div class="field">
             <div class="qty-wrap" style="padding:0">
               <label class="label" for="couponAmount" style="margin:0">수량</label>
               <div class="qty-control" style="padding:6px 8px;gap:10px">
                 <button data-action="coupon-amount-minus">-</button>
-                <input id="couponAmount" class="input qty-num" type="text" inputmode="numeric" pattern="[0-9]*" required value="${escapeHtml(String(state.couponAmount))}" style="width:100px;font-size:24px;text-align:center">
+                <input id="couponAmount" class="input qty-num" type="text" inputmode="numeric" pattern="[0-9]*" required value="${escapeHtml(String(couponForm.couponAmount))}" style="width:100px;font-size:24px;text-align:center">
                 <button data-action="coupon-amount-plus">+</button>
               </div>
             </div>
           </div>
           <div class="field">
             <select id="couponReason" class="select">
-              <option value="재료비 후원" ${state.couponReason === '재료비 후원' ? 'selected' : ''}>재료비 후원</option>
-              <option value="주문 실수 복구" ${state.couponReason === '주문 실수 복구' ? 'selected' : ''}>주문 실수 복구</option>
-              <option value="단골손님 비밀 보너스" ${state.couponReason === '단골손님 비밀 보너스' ? 'selected' : ''}>단골손님 비밀 보너스</option>
-              <option value="기타" ${state.couponReason === '기타' ? 'selected' : ''}>기타 (직접 입력)</option>
+              <option value="재료비 후원" ${couponForm.couponReason === '재료비 후원' ? 'selected' : ''}>재료비 후원</option>
+              <option value="주문 실수 복구" ${couponForm.couponReason === '주문 실수 복구' ? 'selected' : ''}>주문 실수 복구</option>
+              <option value="단골손님 비밀 보너스" ${couponForm.couponReason === '단골손님 비밀 보너스' ? 'selected' : ''}>단골손님 비밀 보너스</option>
+              <option value="기타" ${couponForm.couponReason === '기타' ? 'selected' : ''}>기타 (직접 입력)</option>
             </select>
           </div>
-          ${state.couponReason === '기타' ? `<div class="field"><input id="customReason" class="input" type="text" placeholder="사유를 입력하세요" value="${escapeHtml(state.customReason)}"></div>` : ''}
-          <button class="btn btn-dark" style="width:100%" data-action="confirm-bulk-coupon" ${state.bulkCouponChangeInFlight || getCouponAmountValue() === null ? 'disabled' : ''}>적용하기</button>
+          ${couponForm.couponReason === '기타' ? `<div class="field"><input id="customReason" class="input" type="text" placeholder="사유를 입력하세요" value="${escapeHtml(couponForm.customReason)}"></div>` : ''}
+          </fieldset>
+          <button class="btn btn-dark" style="width:100%" data-action="confirm-bulk-coupon" ${state.bulkCouponChangeInFlight || (!pendingCoupon && getCouponAmountValue() === null) ? 'disabled' : ''}>${state.bulkCouponChangeInFlight ? '결과 확인 중' : pendingCoupon ? '원래 지급 결과 확인' : '적용하기'}</button>
         `);
       }
 
@@ -48651,9 +48710,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
         confirmCouponRecalcSameTimeGroup(String(btn.dataset.groupKey || ''));
       }
       else if(action === 'open-bulk-coupon'){
-        if(state.selectedUserIds.length === 0){ showMessage('선택된 사용자가 없습니다.'); return; }
-        state.showCouponModal = true;
-        render();
+        openCouponGrantModal();
       }
       else if(action === 'open-coupon-restore'){
         state.showCouponRestoreModal = true;
@@ -62152,7 +62209,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
           ORDER_ARCHIVE_CLOUD_READ_TIMEOUT_MS,
           '쿠폰 지급 기록의 서버 확인 시간이 초과되었습니다.'
         );
-        const verifiedRecord = assertCouponEventServerRecordMatches(entry.finalPayload, eventSnapshot);
+        const verifiedRecord = assertOriginalCouponGrantReceipt(entry.finalPayload, eventSnapshot);
         saved.push({ ...entry.finalPayload, ...verifiedRecord, cloudStored:true, serverVerified:true });
       }
       return {
@@ -62170,13 +62227,50 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
     }
   }
 
+  function assertCouponGrantWallet(user){
+    if(!user || Array.isArray(user) || !Number.isSafeInteger(user.coupons)
+      || (user.couponBalanceVersion !== undefined && (!Number.isSafeInteger(user.couponBalanceVersion) || user.couponBalanceVersion < 0))
+      || (user.couponsUpdatedAt !== undefined && typeof user.couponsUpdatedAt !== 'string')
+      || (user.lastRecalcRunId !== undefined && typeof user.lastRecalcRunId !== 'string')) throw new Error('서버 쿠폰 잔액의 형식을 확인하지 못했습니다. 임의 보정 없이 지급을 중단했습니다.');
+  }
+
+  function validateCouponMutationRecords(mutations, records){
+    if(!Array.isArray(mutations) || !Array.isArray(records) || !records.length || records.length !== mutations.length || records.length > 449) throw new Error('원래 쿠폰 요청 형식이 올바르지 않습니다.');
+    if(new Set(mutations.map(row => String(row.userId || ''))).size !== mutations.length) throw new Error('쿠폰 지급 대상이 중복되었습니다.');
+    records.forEach((record, index) => {
+      const mutation = mutations[index];
+      if(!Number.isSafeInteger(mutation.expectedCoupons) || !Number.isSafeInteger(mutation.nextCoupons)) throw new Error('쿠폰 변경 후 잔액은 안전한 정수 범위여야 합니다. 수량을 확인해주세요.');
+      const entry = prepareCouponEventCloudEntry(record, {reason:'original-coupon-result'});
+      assertCouponEventMatchesMutation(mutation, entry.finalPayload);
+    });
+  }
+
+  function assertOriginalCouponGrantReceipt(expected, snapshot){
+    const actual = normalizeCouponEventCloudPayload(snapshot);
+    if(!actual) throw new Error('원래 쿠폰 영수증의 형식을 확인하지 못했습니다.');
+    const balances = [actual.beforeCoupons, actual.delta, actual.remainingCoupons];
+    if(balances.some(value => !['number','string'].includes(typeof value) || String(value).trim() === '' || !Number.isSafeInteger(Number(value)))
+      || Number(actual.beforeCoupons) + Number(actual.delta) !== Number(actual.remainingCoupons)) throw new Error('원래 쿠폰 영수증의 수량과 전후 잔액이 일치하지 않습니다. 재지급을 중단했습니다.');
+    for(const field of ['id','userId','type','amount','delta','reason','sourceLogId','source','createdAtClient']){
+      if(String(actual[field] ?? '') !== String(expected[field] ?? '')) throw new Error('원래 쿠폰 요청과 영수증의 ' + field + ' 값이 일치하지 않습니다.');
+    }
+    if(!Number.isFinite(new Date(actual.timestamp || '').getTime())) throw new Error('원래 쿠폰 영수증의 적용 시각을 확인하지 못했습니다.');
+    return assertCouponEventServerRecordMatches({...expected,timestamp:actual.timestamp,beforeCoupons:actual.beforeCoupons,remainingCoupons:actual.remainingCoupons}, snapshot);
+  }
+
   async function applyVersionedCouponMutationsWithEvents(mutations, records, options){
     const rows = Array.isArray(mutations) ? mutations.filter(Boolean) : [];
     const sourceRecords = Array.isArray(records) ? records.filter(Boolean) : [];
     const isAdminBulkCouponChange = String((options && options.reason) || '') === 'admin-coupon-bulk-change';
+    const owner = auth.currentUser, generation = operatorAuthGeneration;
+    const assertOwner = () => {
+      if(isAdminBulkCouponChange && (!owner || owner !== auth.currentUser || generation !== operatorAuthGeneration || !window.HaetsalAdminAuth.isVerified())) throw new Error('쿠폰 지급 계정이 변경되었습니다.');
+      if(isAdminBulkCouponChange && ((window.HaetsalRuntimeGuard && window.HaetsalRuntimeGuard.isStopped()) || (window.HaetsalFirestoreQuotaGuard && window.HaetsalFirestoreQuotaGuard.isBlocked()))) throw new Error('쿠폰 지급이 안전 중단되었습니다. 제한 해제 전에는 다시 요청하지 마세요.');
+    };
     if(!rows.length) return { ok:true, users:[], sharedData:null, saved:[], count:0 };
     if(rows.length !== sourceRecords.length) throw new Error('쿠폰 잔액 변경 수와 기록 저장 수가 일치하지 않습니다.');
     if(sourceRecords.length + 1 > 450) throw new Error('쿠폰 지급 대상 수가 안전 한도를 초과했습니다.');
+    assertOwner();
     if(window.HaetsalAdminAuth && typeof window.HaetsalAdminAuth.verifyCurrent === 'function'){
       const authResult = await window.HaetsalAdminAuth.verifyCurrent();
       if(!authResult || authResult.verified !== true) throw new Error('Firebase 관리자 권한이 확인되지 않았습니다.');
@@ -62185,16 +62279,21 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
     }
     await runArchiveCloudPromiseWithTimeout(firebaseReadyPromise, ORDER_ARCHIVE_CLOUD_READY_TIMEOUT_MS, 'Firebase 준비 확인 시간이 초과되었습니다.');
     await checkCouponEventCloudWriteAccess({ reason:String((options && options.reason) || 'admin-coupon-change-with-events') });
-    const entries = sourceRecords.map(record => prepareCouponEventCloudEntry(record, options));
+    const originalEntries = sourceRecords.map(record => prepareCouponEventCloudEntry(record, options));
+    let entries = originalEntries;
+    assertOwner();
     const transactionPromise = runTransaction(db, async transaction => {
         const sharedSnapshot = await transaction.get(cloudDocRefs.shared);
         const existingSnapshots = [];
         for(const entry of entries){
           existingSnapshots.push(await transaction.get(entry.eventRef));
         }
+        assertOwner();
         if(!sharedSnapshot.exists()) throw new Error('서버 사용자 명단 문서를 찾을 수 없습니다.');
         let nextSharedData = unwrapCouponRecalcDocData(sharedSnapshot);
         const updatedUsers = [];
+        const committedEntries = [];
+        const appliedAt = new Date().toISOString();
         rows.forEach((mutation, index) => {
           const eventPayload = entries[index] && entries[index].finalPayload;
           if(!eventPayload) throw new Error('쿠폰 지급 기록을 확인할 수 없습니다.');
@@ -62203,12 +62302,32 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
           assertCouponEventMatchesMutation(mutation, eventPayload);
           const eventType = String(eventPayload.type || '');
           if(eventType !== 'COUPON_CHARGE' && eventType !== 'COUPON_DEDUCT' && eventType !== 'COUPON_RESTORE') throw new Error('관리자 쿠폰 지급 기록 유형을 확인할 수 없습니다.');
-          const prepared = prepareVersionedCouponMutation(nextSharedData, mutation);
+          if(isAdminBulkCouponChange && existingSnapshots[index].exists()){
+            const receipt = assertOriginalCouponGrantReceipt(eventPayload, existingSnapshots[index]);
+            committedEntries.push({...entries[index],finalPayload:receipt});
+            const user = getCouponRecalcSharedUserFromData(nextSharedData, mutation.userId);
+            if(!user) throw new Error('원래 지급 대상의 현재 잔액을 확인하지 못했습니다.');
+            assertCouponGrantWallet(user);
+            updatedUsers.push(JSON.parse(JSON.stringify(user)));
+            return;
+          }
+          let effectiveMutation = mutation;
+          if(isAdminBulkCouponChange){
+            if(nextSharedData.deletedUserIds && nextSharedData.deletedUserIds[mutation.userId]) throw new Error('삭제된 대상에게 원래 쿠폰 요청을 적용할 수 없습니다.');
+            const user = getCouponRecalcSharedUserFromData(nextSharedData, mutation.userId);
+            if(!user) throw new Error('원래 쿠폰 지급 대상의 현재 잔액을 확인하지 못했습니다.');
+            assertCouponGrantWallet(user);
+            const before = user.coupons, after = before + Number(eventPayload.delta);
+            if(!Number.isSafeInteger(before) || !Number.isSafeInteger(Number(eventPayload.delta)) || !Number.isSafeInteger(after)) throw new Error('서버 현재 잔액에 적용할 수 없는 수량입니다. 원래 쿠폰 요청을 확인해주세요.');
+            effectiveMutation = {...mutation,expectedCoupons:before,expectedCouponsUpdatedAt:String(user.couponsUpdatedAt || ''),expectedVersion:normalizeCouponBalanceVersionValue(user.couponBalanceVersion),expectedLastRecalcRunId:String(user.lastRecalcRunId || ''),nextCoupons:after,updatedAt:appliedAt};
+            committedEntries.push(prepareCouponEventCloudEntry({...eventPayload,timestamp:appliedAt,beforeCoupons:before,remainingCoupons:after}, options));
+          }else committedEntries.push(entries[index]);
+          const prepared = prepareVersionedCouponMutation(nextSharedData, effectiveMutation);
           nextSharedData = prepared.nextSharedData;
           updatedUsers.push(prepared.nextUser);
         });
-        transaction.set(cloudDocRefs.shared, buildPayload(nextSharedData));
-        entries.forEach((entry, index) => {
+        if(!isAdminBulkCouponChange || existingSnapshots.some(snapshot => !snapshot.exists())) transaction.set(cloudDocRefs.shared, buildPayload(nextSharedData));
+        committedEntries.forEach((entry, index) => {
           const existing = existingSnapshots[index];
           if(existing.exists()){
             assertCouponEventServerRecordMatches(entry.finalPayload, existing);
@@ -62219,7 +62338,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
           builtPayload.serverUpdatedAt = serverTimestamp();
           transaction.set(entry.eventRef, builtPayload);
         });
-        return { users:updatedUsers, sharedData:nextSharedData };
+        return { users:updatedUsers, sharedData:nextSharedData, entries:committedEntries };
       });
     let transactionResult;
     try{
@@ -62237,6 +62356,8 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       }
       throw error;
     }
+    entries = transactionResult.entries;
+    delete transactionResult.entries;
     if(!isAdminBulkCouponChange){
       const verifySnapshot = await getDocFromServer(cloudDocRefs.shared);
       if(!verifySnapshot.exists()) throw new Error('쿠폰 지급 후 서버 사용자 명단을 확인하지 못했습니다.');
@@ -62294,11 +62415,14 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       verifiedSharedData = unwrapCouponRecalcDocData(verifySnapshot);
       verifiedUsers = rows.map(mutation => {
         const user = getCouponRecalcSharedUserFromData(verifiedSharedData, mutation.userId);
-        if(!user || Number(user.coupons || 0) !== Number(mutation.nextCoupons)){
+        const committed = committedUsers.find(row => String(row.id || '') === String(mutation.userId || ''));
+        if(isAdminBulkCouponChange && !user && committed && verifiedSharedData.deletedUserIds && Object.prototype.hasOwnProperty.call(verifiedSharedData.deletedUserIds, mutation.userId) && verifiedSharedData.deletedUserIds[mutation.userId]) return null;
+        if(!user || !committed || normalizeCouponBalanceVersionValue(user.couponBalanceVersion) < normalizeCouponBalanceVersionValue(committed.couponBalanceVersion)
+          || (normalizeCouponBalanceVersionValue(user.couponBalanceVersion) === normalizeCouponBalanceVersionValue(committed.couponBalanceVersion) && Number(user.coupons || 0) !== Number(committed.coupons || 0))){
           throw new Error('쿠폰 지급 후 서버 저장 결과가 요청과 일치하지 않습니다.');
         }
         return JSON.parse(JSON.stringify(user));
-      });
+      }).filter(Boolean);
     }catch(error){
       const authoritativeUsers = verifiedSharedData
         ? rows.map(mutation => getCouponRecalcSharedUserFromData(verifiedSharedData, mutation.userId)).filter(Boolean).map(user => JSON.parse(JSON.stringify(user)))
@@ -62377,7 +62501,62 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
     };
   }
 
+  async function readCouponMutationResults(mutations, records){
+    const owner = auth.currentUser, generation = operatorAuthGeneration;
+    let readActive = true;
+    const safe = () => {
+      if(!readActive) throw new Error('종료된 쿠폰 결과 조회입니다. 새 조회를 발행하지 않습니다.');
+      if(!owner || owner !== auth.currentUser || generation !== operatorAuthGeneration || !window.HaetsalAdminAuth.isVerified()) throw new Error('쿠폰 결과 확인 계정이 변경되었습니다.');
+      if((window.HaetsalRuntimeGuard && window.HaetsalRuntimeGuard.isStopped())
+        || (window.HaetsalFirestoreQuotaGuard && window.HaetsalFirestoreQuotaGuard.isBlocked())) throw new Error('쿠폰 결과 조회가 안전 중단되었습니다. 제한 해제 전에는 다시 요청하지 마세요.');
+    };
+    safe();
+    if(!Array.isArray(mutations) || !Array.isArray(records) || !records.length || records.length !== mutations.length || records.length > 449) throw new Error('원래 쿠폰 요청 형식이 올바르지 않습니다.');
+    await firebaseReadyPromise;
+    safe();
+    try{
+    const result = await runArchiveCloudPromiseWithTimeout(runTransaction(db, async transaction => {
+      safe();
+      const shared = await transaction.get(cloudDocRefs.shared);
+      safe();
+      if(!shared.exists()) throw new Error('쿠폰 현재 잔액을 확인하지 못했습니다.');
+      const sharedData = unwrapCouponRecalcDocData(shared);
+      const saved = [], missingUserIds = [], rejectedUserIds = [], missingBalanceUserIds = [], users = [];
+      for(let start = 0; start < records.length; start += 16){
+        const entries = records.slice(start, start + 16).map((record, offset) => {
+          const entry = prepareCouponEventCloudEntry(record, {reason:'original-coupon-result'});
+          assertCouponEventMatchesMutation(mutations[start + offset], entry.finalPayload);
+          return entry;
+        });
+        const snapshots = await Promise.all(entries.map(entry => { safe(); return transaction.get(entry.eventRef); }));
+        safe();
+        entries.forEach((entry, offset) => {
+          const snapshot = snapshots[offset];
+          const userId = String(mutations[start + offset].userId || '');
+          const user = getCouponRecalcSharedUserFromData(sharedData, userId);
+          if(user) assertCouponGrantWallet(user);
+          if(user) users.push(user); else missingBalanceUserIds.push(userId);
+          if(snapshot.exists()){
+            const receipt = assertOriginalCouponGrantReceipt(entry.finalPayload, snapshot);
+            saved.push({...entry.finalPayload,...receipt,cloudStored:true,serverVerified:true});
+          }
+          else if(user) missingUserIds.push(userId);
+          else if(sharedData.deletedUserIds && Object.prototype.hasOwnProperty.call(sharedData.deletedUserIds, userId) && sharedData.deletedUserIds[userId]) rejectedUserIds.push(userId);
+          else throw new Error('미적용 쿠폰 대상의 현재 잔액을 확인하지 못했습니다.');
+        });
+      }
+      return {ok:true,users,sharedData,saved,missingUserIds,missingBalanceUserIds,rejectedUserIds};
+    }), ORDER_ARCHIVE_CLOUD_READ_TIMEOUT_MS, '원래 쿠폰 결과의 서버 확인 시간이 초과되었습니다.');
+    safe();
+    return result;
+    }finally{ readActive = false; }
+  }
+
   window.HaetsalCouponBalanceGuard = {
+    getOwnerId:() => window.HaetsalAdminAuth.isVerified() && auth.currentUser ? String(auth.currentUser.uid || '') : '',
+    getSessionKey:() => String(auth.currentUser && auth.currentUser.uid || '') + ':' + operatorAuthGeneration,
+    readMutationResults:readCouponMutationResults,
+    validateMutationsWithEvents:validateCouponMutationRecords,
     readUser:readVersionedCouponUser,
     applyMutation:applyVersionedCouponMutation,
     applyMutations:applyVersionedCouponMutations,
