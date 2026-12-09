@@ -25,6 +25,7 @@ context.isOperatorDashboardViewForArchiveAuto=()=>false;context.renderModals=()=
 // This model exercises full-render restoration; native DOM patching is checked in the browser.
 context.patchDashboardOrdersView=()=>false;context.dashboardOrdersRenderKey=()=>'';context.renderedDashboardOrdersKey='';
 context.prepareDashboardOrderCards=()=>{};context.rememberDashboardOrderCards=()=>{};
+context.updateUserMessageReadDisplays=()=>{};
 context.preserveRemoteOrderEditModalId='';
 context.getOrderDelayClockScope=()=>'';context.stopOrderDelayClock=()=>{};context.syncOrderDelayClock=()=>{};context.orderDelayRenderedScope='';
 vm.createContext(context);

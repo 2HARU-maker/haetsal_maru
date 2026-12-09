@@ -11526,8 +11526,8 @@ window.HaetsalFullscreen = (function(){
 </script>
 <script>
 window.HaetsalRuntimeGuard = (function(){
-  const APP_BUILD_NUMBER = 202612092105;
-  const APP_BUILD_LABEL = '20261209_2105';
+  const APP_BUILD_NUMBER = 202612092331;
+  const APP_BUILD_LABEL = '20261209_2331';
   const WRITE_SCHEMA_VERSION = 5;
   const IDLE_LIMIT_MS = 3 * 60 * 60 * 1000;
   const ACTIVITY_KEY = 'haetsalmaru_last_activity_at_v1';
@@ -40531,6 +40531,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
     let searchTermIsComposing = false;
     let orderEntryInputIsComposing = false;
     let renderedCouponModalKey = '';
+    let renderedUserMessageModalKey = '';
     let preserveRemoteOrderEditModalId = '';
     let adminUserSearchIsComposing = false;
     let adminUserSearchRemoteRenderPending = false;
@@ -41688,11 +41689,17 @@ body.mobile-tablet-device .pos-keyboard-btn{
       }
       const couponModalKey = state.showCouponModal && state.appRole === 'ADMIN' && state.currentView === 'ADMIN_DASHBOARD'
         ? JSON.stringify([state.selectedUserIds, state.couponAction, state.couponReason, state.bulkCouponChangeInFlight, state.couponModalContext?.pending?.id]) : '';
-      // Shared updates must keep the native select and composing input attached.
-      if(!preserveEditModal && (!couponModalKey || couponModalKey !== renderedCouponModalKey || !modalRoot.querySelector('#couponReason'))){
+      const messageContext = state.userMessageSaveContext;
+      const messageModalKey = state.currentView === 'ADMIN_DASHBOARD' && isUserMessageSaveContextCurrent(messageContext)
+        ? JSON.stringify([messageContext.generation,messageContext.session,state.userMessageFormRevision,state.userMessageEditId,state.userMessageDraft?.targetType,state.userMessageDraft?.targetUserIds,isUserMessageSaveBusy(),messageContext.pending?.id,!!messageContext.conflict]) : '';
+      const preserveMessageModal = messageModalKey && messageModalKey === renderedUserMessageModalKey && modalRoot.querySelector('#userMessageTitle');
+      // Shared updates keep the native select and composing input attached.
+      if(!preserveEditModal && !preserveMessageModal && (!couponModalKey || couponModalKey !== renderedCouponModalKey || !modalRoot.querySelector('#couponReason'))){
         modalRoot.innerHTML = renderModals();
         renderedCouponModalKey = couponModalKey;
+        renderedUserMessageModalKey = messageModalKey;
       }
+      updateUserMessageReadDisplays();
       updateAdminUserSelection();
       setupAutoReturn();
       restoreOrderScrollPosition(orderScrollSnapshot);
@@ -41892,6 +41899,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
                       <button class="btn btn-amber order-submit-btn" data-action="submit-order" aria-describedby="orderSubmitSummary">주문 접수</button>
                     </div>
 
+                    ${renderUserMessageReadStatusContainer()}
                     ${renderUserCouponLedgerPanel(user, 5, { title:'최근 쿠폰 변동 내역', collapsible:true, tall:true, publicView:true })}
                   </div>
                 `}
@@ -44152,8 +44160,166 @@ body.mobile-tablet-device .pos-keyboard-btn{
 
 
     const USER_MESSAGE_SEEN_PREFIX = 'haetsal_user_message_seen_';
+    function getUserMessageToday(){
+      return new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    }
+
+    function isUserMessageCalendarDate(value){
+      const text = String(value || '');
+      const time = /^\d{4}-\d{2}-\d{2}$/.test(text) ? Date.parse(text + 'T00:00:00Z') : NaN;
+      return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === text;
+    }
+
+    function getUserMessageReadScope(){
+      const cloud = getUserMessageCloudStore();
+      const session = cloud && typeof cloud.getSessionKey === 'function' ? cloud.getSessionKey() : String(window.firebaseAuthUser && window.firebaseAuthUser.uid || '');
+      return JSON.stringify([session, state.appRole, state.selectedUserId || '', state.userMessageEntryGeneration || 0, state.userMessageCacheGeneration || 0, state.appRole === 'ADMIN' ? state.userMessagePanelGeneration || 0 : 0]);
+    }
+
+    function getUserMessageSaveKey(){
+      const cloud = getUserMessageCloudStore();
+      const owner = cloud && typeof cloud.getOwnerId === 'function' ? cloud.getOwnerId() : '';
+      if(!owner) throw new Error('관리자 로그인을 확인한 뒤 메시지 화면을 다시 열어주세요.');
+      return 'haetsal_pending_user_message_save_' + encodeURIComponent(owner) + ':';
+    }
+
+    function setUserMessageDraftFromRecord(message){
+      state.userMessageEditId = String(message && message.id || '');
+      state.userMessageUserSearch = '';
+      state.userMessageDraft = {targetType:normalizeUserMessageTargetType(message.targetType),targetUserIds:[...(message.targetUserIds || [])],title:message.title || '',body:message.body || '',startDate:message.startDate || getUserMessageToday(),endDate:message.endDate || message.startDate || getUserMessageToday(),active:message.active !== false};
+      state.userMessageFormRevision = Number(state.userMessageFormRevision || 0) + 1;
+    }
+
+    function bindUserMessagePanelContext(){
+      resetUserMessageDraft();
+      state.userMessageSaveContext = null;
+      try{
+        const cloud = getUserMessageCloudStore(), key = getUserMessageSaveKey();
+        const keys = Object.keys(window.localStorage).filter(value=>value.startsWith(key)).sort();
+        const raw = keys[0] ? window.localStorage.getItem(keys[0]) : null, pending = raw ? JSON.parse(raw) : null;
+        if(pending && (pending.version !== 1 || !pending.id || keys[0] !== key + pending.id || !['CREATE','UPDATE'].includes(pending.kind) || !pending.message || !pending.message.id || !pending.message.title || !pending.message.body)) throw new Error('보존한 메시지 요청을 읽지 못했습니다. 새 발송을 중단했습니다.');
+        state.userMessagePanelGeneration = Number(state.userMessagePanelGeneration || 0) + 1;
+        state.userMessageSaveContext = {key,session:cloud.getSessionKey(),generation:state.userMessagePanelGeneration,pending,conflict:null};
+        if(pending) setUserMessageDraftFromRecord(pending.message);
+        return true;
+      }catch(error){ showMessage(error.message); return false; }
+    }
+
+    function isUserMessageSaveContextCurrent(context){
+      try{
+        const cloud = getUserMessageCloudStore();
+        return !!context && state.userMessageSaveContext === context && state.activeSettingsPanel === 'USER_MESSAGE' && state.appRole === 'ADMIN' && context.key === getUserMessageSaveKey() && context.session === cloud.getSessionKey();
+      }catch(error){ return false; }
+    }
+
+    function isUserMessageSaveBusy(){
+      return !!state.userMessageSaveToken && state.userMessageSaveToken.context === state.userMessageSaveContext;
+    }
+
+    function rememberUserMessageRecord(record){
+      const message = normalizeUserMessageRecord(record);
+      if(!message) throw new Error('서버 메시지 형식을 확인하지 못했습니다.');
+      const scope = getUserMessageReadScope();
+      const previous = state.userMessagesScope === scope ? state.userMessages || [] : [];
+      state.userMessageCacheGeneration = Number(state.userMessageCacheGeneration || 0) + 1;
+      state.userMessages = message.deletedAt ? previous.filter(item => item.id !== message.id) : mergeUserMessageRecords([...previous,message]);
+      state.userMessagesScope = getUserMessageReadScope();
+      state.userMessagesLoadedAt = '';
+      state.userMessagesLoading = false;
+      return message;
+    }
+
+    function clearPendingUserMessageSave(context){
+      const key = context.key + context.pending.id, raw = window.localStorage.getItem(key);
+      if(raw && (JSON.parse(raw).id !== context.pending.id || JSON.parse(raw).message.id !== context.pending.message.id)) throw new Error('다른 메시지 요청을 보존하고 있어 확인을 중단했습니다.');
+      window.localStorage.removeItem(key);
+      context.pending = null;
+      context.conflict = null;
+    }
+
+    function renderUserMessageReadStatus(){
+      if(!state.selectedUserId || isOperatorProxyOrderActive() || state.userMessagesScope !== getUserMessageReadScope()) return '';
+      if(state.userMessagesLoading) return '<div class="help-note" role="status">전체 공지를 확인하고 있습니다.</div>';
+      if(state.userMessagesLoadError) return '<div class="help-note" role="status">전체 공지를 확인하지 못했습니다. <button type="button" class="btn btn-outline" data-action="retry-user-messages">다시 확인</button></div>';
+      return state.userMessagesLoadedAt && !findPendingUserMessageForUser(state.selectedUserId) ? '<div class="help-note" role="status">표시할 새 전체 공지가 없습니다.</div>' : '';
+    }
+
+    function renderUserMessageReadStatusContainer(){
+      const html = renderUserMessageReadStatus();
+      return `<div id="userMessageReadStatus" aria-live="polite" ${html ? '' : 'hidden'}>${html}</div>`;
+    }
+
+    function renderUserMessageList(){
+      if(state.userMessagesScope !== getUserMessageReadScope()) return '<div class="help-note">메시지 조회를 확인해주세요.</div>';
+      const messages = mergeUserMessageRecords(state.userMessages || []);
+      const status = state.userMessagesLoading ? '<div class="help-note" role="status">메시지를 불러오는 중입니다.</div>' : state.userMessagesLoadError ? '<div class="help-note" role="status">메시지 조회에 실패했습니다. 아래 항목은 마지막으로 확인한 내용입니다.</div>' : !state.userMessagesLoadedAt ? '<div class="help-note" role="status">저장 확인한 항목만 표시합니다. 전체 목록은 다시 확인해주세요.</div>' : '';
+      return status + (messages.length ? messages.map(message => {
+        const targetText = normalizeUserMessageTargetType(message.targetType) === 'ALL' ? '전체 사용자' : `개별 ${Number((message.targetUserIds || []).length)}명`;
+        return `<div class="request-card" style="margin-bottom:8px"><div class="request-head"><div>
+          <div class="request-name">${escapeHtml(message.title || '제목 없음')}</div>
+          <div class="request-meta">${escapeHtml(targetText)} · ${escapeHtml(message.startDate || '시작일 미확인')} ~ ${escapeHtml(message.endDate || '종료일 미확인')} · ${message.active !== false ? '활성' : '비활성'}</div>
+          </div></div><div class="request-meta" style="white-space:pre-wrap">${escapeHtml(message.body || '')}</div>
+          <div class="request-actions"><button type="button" class="btn btn-blue" data-action="edit-user-message" data-message-id="${escapeHtml(message.id)}" ${state.userMessageSaveContext?.pending ? 'disabled' : ''}>수정</button>
+          <button type="button" class="btn btn-rose" data-action="delete-user-message" data-message-id="${escapeHtml(message.id)}" ${state.userMessageSaveContext?.pending ? 'disabled' : ''}>삭제</button></div></div>`;
+      }).join('') : status ? '' : '<div class="center muted" style="padding:16px">등록된 메시지가 없습니다.</div>');
+    }
+
+    function updateUserMessageReadDisplays(){
+      const status = app.querySelector('#userMessageReadStatus');
+      if(status){ const html = renderUserMessageReadStatus(); status.innerHTML = html; status.hidden = !html; }
+      const list = modalRoot.querySelector('#userMessageSavedList');
+      if(list && isUserMessageSaveContextCurrent(state.userMessageSaveContext)) list.innerHTML = renderUserMessageList();
+      const reload = modalRoot.querySelector('[data-action="reload-user-messages"]');
+      if(reload) reload.disabled = state.userMessagesLoading && state.userMessagesScope === getUserMessageReadScope();
+    }
+
+    function clearUserMessagesForSessionChange(){
+      const hadMessageUI = state.activeSettingsPanel === 'USER_MESSAGE' || !!state.activeUserMessagePopupId;
+      state.userMessageEntryGeneration = Number(state.userMessageEntryGeneration || 0) + 1;
+      state.userMessages = [];
+      state.userMessagesScope = '';
+      state.userMessagesLoadedAt = '';
+      state.userMessagesLoading = false;
+      state.userMessagesLoadError = '';
+      state.activeUserMessagePopupId = '';
+      state.userMessageSaveContext = null;
+      userMessageLoadPromise = null;
+      userMessageLoadScope = '';
+      resetUserMessageDraft();
+      if(state.activeSettingsPanel === 'USER_MESSAGE') state.activeSettingsPanel = '';
+      if(hadMessageUI) modalRoot.innerHTML = renderModals();
+    }
+
+    async function useUserMessageServerVersion(){
+      const context = state.userMessageSaveContext, cloud = getUserMessageCloudStore();
+      if(!isUserMessageSaveContextCurrent(context) || !context.pending || !context.conflict || isUserMessageSaveBusy()) return;
+      const token = {context}; state.userMessageSaveToken = token; render();
+      try{
+        const result = await cloud.readMessage(context.pending.message.id);
+        if(!isUserMessageSaveContextCurrent(context)) return;
+        if(!result.exists){
+          if(!context.conflict.missing || context.pending.kind !== 'UPDATE') throw new Error('원래 번호의 서버 결과를 아직 확인하지 못했습니다.');
+          const id = context.pending.message.id;
+          clearPendingUserMessageSave(context);
+          state.userMessageCacheGeneration = Number(state.userMessageCacheGeneration || 0) + 1;
+          state.userMessages = (state.userMessages || []).filter(message=>message.id !== id);
+          state.userMessagesScope = getUserMessageReadScope();
+          state.userMessagesLoadedAt = '';
+          resetUserMessageDraft();
+          showMessage('서버에 원래 메시지가 없는 것을 확인해 요청을 종료했습니다. 다시 보내지 않았습니다.');
+          return;
+        }
+        const message = rememberUserMessageRecord(result.message);
+        clearPendingUserMessageSave(context);
+        if(message.deletedAt) resetUserMessageDraft(); else setUserMessageDraftFromRecord(message);
+        showMessage('서버의 현재 내용을 불러왔습니다. 보존한 요청을 다시 보내지 않았습니다.');
+      }catch(error){ if(isUserMessageSaveContextCurrent(context)) showMessage(error.message); }
+      finally{ if(state.userMessageSaveToken === token) state.userMessageSaveToken = null; if(state.activeSettingsPanel === 'USER_MESSAGE') render(); }
+    }
+
     const USER_MESSAGE_CACHE_MS = 60 * 1000;
     let userMessageLoadPromise = null;
+    let userMessageLoadScope = "";
     let userMessageUserSearchIsComposing = false;
 
     function getDefaultUserMessageDraft(){
@@ -44162,13 +44328,14 @@ body.mobile-tablet-device .pos-keyboard-btn{
         targetUserIds: [],
         title: '',
         body: '',
-        startDate: getTodayString(),
-        endDate: getTodayString(),
+        startDate: getUserMessageToday(),
+        endDate: getUserMessageToday(),
         active: true
       };
     }
 
     function resetUserMessageDraft(){
+      state.userMessageFormRevision = Number(state.userMessageFormRevision || 0) + 1;
       state.userMessageEditId = '';
       state.userMessageUserSearch = '';
       state.userMessageDraft = getDefaultUserMessageDraft();
@@ -44198,12 +44365,13 @@ body.mobile-tablet-device .pos-keyboard-btn{
         targetUserIds: targetType === 'USERS' && Array.isArray(source.targetUserIds)
           ? Array.from(new Set(source.targetUserIds.map(value => String(value || '').trim()).filter(Boolean)))
           : [],
-        startDate: String(source.startDate || getTodayString()).slice(0, 10),
-        endDate: String(source.endDate || source.startDate || getTodayString()).slice(0, 10),
+        startDate: String(source.startDate || '').slice(0, 10),
+        endDate: String(source.endDate || source.startDate || '').slice(0, 10),
         active: source.active !== false,
-        createdAt: String(source.createdAt || source.savedAt || source.updatedAt || new Date().toISOString()),
-        updatedAt: String(source.updatedAt || source.savedAt || source.createdAt || new Date().toISOString()),
-        deletedAt: String(source.deletedAt || '')
+        createdAt: String(source.createdAt || source.savedAt || source.updatedAt || ''),
+        updatedAt: String(source.updatedAt || source.savedAt || source.createdAt || ''),
+        deletedAt: String(source.deletedAt || ''),
+        _messageRevision: String(source._messageRevision || '')
       };
     }
 
@@ -44223,37 +44391,40 @@ body.mobile-tablet-device .pos-keyboard-btn{
 
     function isUserMessagesCacheFresh(){
       const loadedMs = new Date(state.userMessagesLoadedAt || 0).getTime();
-      return !!(Number.isFinite(loadedMs) && loadedMs && (Date.now() - loadedMs) < USER_MESSAGE_CACHE_MS);
+      return state.userMessagesScope === getUserMessageReadScope() && !state.userMessagesLoadError && Number.isFinite(loadedMs) && loadedMs > 0 && Date.now() - loadedMs < USER_MESSAGE_CACHE_MS;
     }
 
     async function loadUserMessageDocuments(triggerReason, options){
-      const opts = options || {};
-      const cloud = getUserMessageCloudStore();
-      if(!cloud || typeof cloud.readMessages !== 'function'){
-        if(opts.required) showMessage('사용자 메시지 저장소가 아직 준비되지 않았습니다.');
-        return state.userMessages || [];
-      }
-      if(userMessageLoadPromise) return userMessageLoadPromise;
+      const opts = options || {}, scope = getUserMessageReadScope(), cloud = getUserMessageCloudStore();
+      if(state.userMessagesScope !== scope){ state.userMessages = []; state.activeUserMessagePopupId = ''; state.userMessagesLoadedAt = ''; }
+      state.userMessagesScope = scope;
+      if(userMessageLoadPromise && userMessageLoadScope === scope && !opts.force) return userMessageLoadPromise;
       state.userMessagesLoading = true;
-      if(opts.renderBefore) render();
-      userMessageLoadPromise = Promise.resolve(cloud.readMessages({ reason:String(triggerReason || 'user-message-read') }))
-        .then(result => {
-          const messages = mergeUserMessageRecords(result && result.messages);
-          state.userMessages = messages;
-          state.userMessagesLoadedAt = new Date().toISOString();
-          return messages;
-        })
-        .catch(error => {
-          console.error('사용자 메시지 불러오기 실패', error);
-          if(opts.required) showMessage('사용자 메시지를 불러오지 못했습니다.');
-          return state.userMessages || [];
-        })
-        .finally(() => {
-          state.userMessagesLoading = false;
-          userMessageLoadPromise = null;
-          if(opts.renderAfter) render();
-        });
-      return userMessageLoadPromise;
+      state.userMessagesLoadError = '';
+      updateUserMessageReadDisplays();
+      const task = Promise.resolve().then(() => {
+        if(!cloud || typeof cloud.readMessages !== 'function') throw new Error('메시지 저장소가 준비되지 않았습니다.');
+        return cloud.readMessages({reason:String(triggerReason || 'user-message-read'),publicOnly:state.appRole !== 'ADMIN'});
+      }).then(result => {
+        if(getUserMessageReadScope() !== scope || userMessageLoadPromise !== task) return [];
+        state.userMessages = mergeUserMessageRecords(result && result.messages);
+        state.userMessagesLoadedAt = new Date().toISOString();
+        return state.userMessages;
+      }).catch(error => {
+        if(getUserMessageReadScope() !== scope || userMessageLoadPromise !== task) return [];
+        console.error('사용자 메시지 불러오기 실패', error);
+        state.userMessagesLoadError = String(error.message || error);
+        return state.userMessages || [];
+      }).finally(() => {
+        if(userMessageLoadPromise !== task) return;
+        userMessageLoadPromise = null;
+        userMessageLoadScope = '';
+        state.userMessagesLoading = false;
+        if(getUserMessageReadScope() === scope) updateUserMessageReadDisplays();
+      });
+      userMessageLoadPromise = task;
+      userMessageLoadScope = scope;
+      return task;
     }
 
     function ensureUserMessagesLoaded(triggerReason, options){
@@ -44262,16 +44433,12 @@ body.mobile-tablet-device .pos-keyboard-btn{
       return loadUserMessageDocuments(triggerReason, opts);
     }
 
-    async function saveUserMessageDocument(message, triggerReason){
-      const cloud = getUserMessageCloudStore();
+    async function saveUserMessageDocument(message, triggerReason, options){
+      const cloud = getUserMessageCloudStore(), scope = getUserMessageReadScope();
       if(!cloud || typeof cloud.saveMessage !== 'function') throw new Error('사용자 메시지 저장소가 아직 준비되지 않았습니다.');
-      const saved = await cloud.saveMessage(message, { reason:String(triggerReason || 'user-message-save') });
-      const normalized = normalizeUserMessageRecord(saved || message);
-      if(normalized){
-        state.userMessages = mergeUserMessageRecords([...(state.userMessages || []), normalized]);
-        state.userMessagesLoadedAt = new Date().toISOString();
-      }
-      return normalized;
+      const saved = await cloud.saveMessage(message, {reason:String(triggerReason || 'user-message-save'),...(options || {})});
+      if(getUserMessageReadScope() !== scope) throw new Error('메시지 저장 확인 계정이 변경되었습니다.');
+      return options && options.originalIntent ? normalizeUserMessageRecord(saved || message) : rememberUserMessageRecord(saved || message);
     }
 
     function getUserMessageSeenKey(messageId, userId){
@@ -44303,20 +44470,15 @@ body.mobile-tablet-device .pos-keyboard-btn{
     }
 
     function isUserMessageInDateRange(message){
-      const today = getTodayString();
-      const startDate = String(message && message.startDate || '').slice(0, 10);
-      const endDate = String(message && message.endDate || '').slice(0, 10);
-      if(startDate && today < startDate) return false;
-      if(endDate && today > endDate) return false;
-      return true;
+      const today = getUserMessageToday(), start = String(message && message.startDate || '').slice(0,10), end = String(message && message.endDate || '').slice(0,10);
+      if((start && !isUserMessageCalendarDate(start)) || (end && !isUserMessageCalendarDate(end))) return false;
+      return (!start || today >= start) && (!end || today <= end);
     }
 
     function isUserMessageTargetedToUser(message, userId){
-      if(!message || message.deletedAt || message.active === false) return false;
-      if(!isUserMessageInDateRange(message)) return false;
-      const targetType = normalizeUserMessageTargetType(message.targetType);
-      if(targetType === 'ALL') return true;
-      return Array.isArray(message.targetUserIds) && message.targetUserIds.map(String).includes(String(userId || ''));
+      if(!userId || !message || message.active === false || message.deletedAt || !isUserMessageInDateRange(message) || isOperatorProxyOrderActive()) return false;
+      // A selected business name is not a server-verified private recipient.
+      return normalizeUserMessageTargetType(message.targetType) === 'ALL';
     }
 
     function findPendingUserMessageForUser(userId){
@@ -44329,36 +44491,28 @@ body.mobile-tablet-device .pos-keyboard-btn{
     }
 
     function maybeOpenUserMessagePopupForUser(userId, options){
-      const targetUserId = String(userId || '').trim();
-      if(!targetUserId || isOperatorProxyOrderActive()) return;
-      const opts = options || {};
-      const retryCount = Math.max(0, Number(opts.retryCount || 0));
+      const target = String(userId || '').trim(), opts = options || {};
+      if(!target || isOperatorProxyOrderActive()) return;
+      const retry = Math.max(0,Number(opts.retryCount || 0));
+      const entry = opts.entry || (opts.advance ? state.userMessageEntryGeneration : (state.userMessageEntryGeneration = Number(state.userMessageEntryGeneration || 0) + 1));
+      const current = () => state.userMessageEntryGeneration === entry && String(state.selectedUserId || '') === target && !isOperatorProxyOrderActive();
+      if(!current()) return;
+      state.activeUserMessagePopupId = '';
       const cloud = getUserMessageCloudStore();
-      if((!cloud || typeof cloud.readMessages !== 'function') && retryCount < 5){
-        window.setTimeout(() => {
-          if(String(state.selectedUserId || '') !== targetUserId) return;
-          if(isOperatorProxyOrderActive()) return;
-          maybeOpenUserMessagePopupForUser(targetUserId, { ...opts, force:true, retryCount:retryCount + 1 });
-        }, 600);
-        return;
-      }
-      ensureUserMessagesLoaded('order-user-message-check', { force: !!opts.force || retryCount > 0 }).then(() => {
-        if(String(state.selectedUserId || '') !== targetUserId) return;
-        if(isOperatorProxyOrderActive()) return;
-        const pending = findPendingUserMessageForUser(targetUserId);
-        if(!pending) return;
-        state.activeUserMessagePopupId = pending.id;
-        modalRoot.innerHTML = renderModals();
+      if((!cloud || typeof cloud.readMessages !== 'function') && retry < 5){ window.setTimeout(() => { if(current()) maybeOpenUserMessagePopupForUser(target,{...opts,entry,retryCount:retry+1}); },600); return; }
+      const scope = getUserMessageReadScope();
+      ensureUserMessagesLoaded('order-user-message-check',{force:!opts.advance || !!opts.force}).then(() => {
+        if(!current() || getUserMessageReadScope() !== scope || state.userMessagesLoadError) return;
+        const pending = findPendingUserMessageForUser(target);
+        if(pending){ state.activeUserMessagePopupId = pending.id; modalRoot.innerHTML = renderModals(); }
       });
     }
 
     function getActiveUserMessagePopup(){
-      const messageId = String(state.activeUserMessagePopupId || '').trim();
-      if(!messageId) return null;
-      const message = (Array.isArray(state.userMessages) ? state.userMessages : []).find(item => String(item.id || '') === messageId) || null;
-      const userId = String(state.selectedUserId || '').trim();
-      if(!message || !userId || !isUserMessageTargetedToUser(message, userId) || hasSeenUserMessage(message.id, userId)) return null;
-      return message;
+      if(state.userMessagesScope !== getUserMessageReadScope()) return null;
+      const id = String(state.activeUserMessagePopupId || ''), userId = String(state.selectedUserId || '');
+      const message = (state.userMessages || []).find(item => item.id === id);
+      return message && isUserMessageTargetedToUser(message,userId) && !hasSeenUserMessage(id,userId) ? message : null;
     }
 
     function renderUserMessagePopupModal(){
@@ -44419,130 +44573,106 @@ body.mobile-tablet-device .pos-keyboard-btn{
     }
 
     function renderUserMessagePanel(){
-      const draft = state.userMessageDraft || getDefaultUserMessageDraft();
-      const messages = mergeUserMessageRecords(state.userMessages || []);
+      const context = state.userMessageSaveContext;
+      if(!isUserMessageSaveContextCurrent(context)) return modalShell('<div class="modal-head"><h3>💬 메시지 전송</h3><button class="modal-close" data-action="close-settings-panel">❌</button></div><div class="help-note" role="status">관리자 로그인을 확인한 뒤 메시지 화면을 다시 열어주세요.</div>','large');
+      const pending = context.pending, saving = isUserMessageSaveBusy();
+      const draft = pending ? pending.message : state.userMessageDraft || getDefaultUserMessageDraft();
       const targetType = normalizeUserMessageTargetType(draft.targetType);
+      const existing = (state.userMessages || []).find(message=>message.id===state.userMessageEditId);
+      const privateBlocked = targetType === 'USERS' || (existing && normalizeUserMessageTargetType(existing.targetType) === 'USERS');
       return modalShell(`
         <div class="modal-head"><h3>💬 개별/전체 메시지 전송</h3><button class="modal-close" data-action="close-settings-panel">❌</button></div>
-        <div class="help-note" style="margin-bottom:12px">일반 사용자가 직접 주문 화면에 들어왔을 때만 팝업으로 표시됩니다. 매니저/관리자 대신 주문에서는 표시되지 않습니다.</div>
+        <div class="help-note" style="margin-bottom:12px">일반 사용자가 직접 주문 화면에 들어왔을 때만 팝업으로 표시됩니다. 매니저/관리자 대신 주문에서는 표시되지 않습니다. 서버 저장 확인은 수신자의 확인과 다릅니다.</div>
+        ${pending ? `<div class="help-note" role="status">원래 번호 ${escapeHtml(pending.message.id)}의 저장 결과를 확인합니다. 대상과 내용은 보존됩니다.${context.conflict ? ' 서버 내용이 달라 덮어쓰지 않았습니다.' : ''}</div>` : ''}
+        ${context.conflict ? `<button type="button" class="btn btn-outline" data-action="use-user-message-server" ${saving ? 'disabled' : ''}>${context.conflict.missing ? '없는 메시지 요청 종료' : '서버 내용으로 편집'}</button>` : ''}
+        ${privateBlocked ? '<div class="help-note" role="status">개인 메시지는 수신 보호 설정이 완료될 때까지 저장과 변경을 중단합니다.</div>' : ''}
         <div class="settings-sub-card" style="margin-bottom:12px">
+          <fieldset style="border:0;padding:0;margin:0;min-width:0" ${pending || saving ? 'disabled' : ''}>
           <div class="row">
-            <div class="field">
-              <label>대상</label>
-              <select id="userMessageTargetType" class="select">
-                <option value="ALL" ${targetType === 'ALL' ? 'selected' : ''}>전체 사용자</option>
-                <option value="USERS" ${targetType === 'USERS' ? 'selected' : ''}>개별 사용자</option>
-              </select>
-            </div>
-            <div class="field">
-              <label>활성 여부</label>
-              <select id="userMessageActive" class="select">
-                <option value="true" ${draft.active !== false ? 'selected' : ''}>활성</option>
-                <option value="false" ${draft.active === false ? 'selected' : ''}>비활성</option>
-              </select>
-            </div>
+            <div class="field"><label>대상</label><select id="userMessageTargetType" class="select">
+              <option value="ALL" ${targetType === 'ALL' ? 'selected' : ''}>전체 사용자</option>
+              <option value="USERS" ${targetType === 'USERS' ? 'selected' : ''}>개별 사용자</option>
+            </select></div>
+            <div class="field"><label>활성 여부</label><select id="userMessageActive" class="select">
+              <option value="true" ${draft.active !== false ? 'selected' : ''}>활성</option>
+              <option value="false" ${draft.active === false ? 'selected' : ''}>비활성</option>
+            </select></div>
           </div>
-          ${targetType === 'USERS' ? `
-            <div class="field">
-              <label>개별 대상 사용자</label>
-              ${renderUserMessageTargetUsers()}
-              <input id="userMessageUserSearch" class="input" type="text" placeholder="사용자 이름 또는 부서 검색" value="${escapeHtml(state.userMessageUserSearch || '')}">
-              <div id="userMessageTargetSearchResults">${renderUserMessageTargetSearchResultsMarkup()}</div>
-            </div>
-          ` : ''}
-          <div class="field">
-            <label>제목</label>
-            <input id="userMessageTitle" class="input" type="text" value="${escapeHtml(draft.title || '')}" placeholder="메시지 제목">
-          </div>
-          <div class="field">
-            <label>내용</label>
-            <textarea id="userMessageBody" class="textarea" placeholder="사용자에게 보여줄 내용을 입력하세요">${escapeHtml(draft.body || '')}</textarea>
-          </div>
+          ${targetType === 'USERS' ? `<div class="field"><div id="userMessagePrivateNotice" class="help-note" role="status">개인 메시지는 수신 보호 설정이 완료될 때까지 저장을 중단합니다.</div><label>개별 대상 사용자</label>${renderUserMessageTargetUsers()}<input id="userMessageUserSearch" class="input" type="text" placeholder="사용자 이름 또는 부서 검색" value="${escapeHtml(state.userMessageUserSearch || '')}"><div id="userMessageTargetSearchResults">${renderUserMessageTargetSearchResultsMarkup()}</div></div>` : ''}
+          <div class="field"><label>제목</label><input id="userMessageTitle" class="input" type="text" value="${escapeHtml(draft.title || '')}" placeholder="메시지 제목"></div>
+          <div class="field"><label>내용</label><textarea id="userMessageBody" class="textarea" placeholder="사용자에게 보여줄 내용을 입력하세요">${escapeHtml(draft.body || '')}</textarea></div>
           <div class="row">
-            <div class="field">
-              <label>시작일</label>
-              <input id="userMessageStartDate" class="input" type="date" value="${escapeHtml(draft.startDate || getTodayString())}">
-            </div>
-            <div class="field">
-              <label>종료일</label>
-              <input id="userMessageEndDate" class="input" type="date" value="${escapeHtml(draft.endDate || getTodayString())}">
-            </div>
+            <div class="field"><label>시작일</label><input id="userMessageStartDate" class="input" type="date" value="${escapeHtml(draft.startDate || getUserMessageToday())}"></div>
+            <div class="field"><label>종료일</label><input id="userMessageEndDate" class="input" type="date" value="${escapeHtml(draft.endDate || getUserMessageToday())}"></div>
           </div>
+          </fieldset>
           <div class="modal-actions">
-            <button class="btn btn-gray" data-action="cancel-user-message-edit">${state.userMessageEditId ? '새 메시지 작성' : '입력 초기화'}</button>
-            <button class="btn btn-emerald" data-action="save-user-message">${state.userMessageEditId ? '수정 저장' : '메시지 저장'}</button>
+            <button type="button" class="btn btn-gray" data-action="cancel-user-message-edit" ${pending || saving ? 'disabled' : ''}>${state.userMessageEditId ? '새 메시지 작성' : '입력 초기화'}</button>
+            <button type="button" class="btn btn-emerald" data-action="save-user-message" ${saving || (!pending && privateBlocked) ? 'disabled' : ''}>${saving ? '저장 확인 중' : pending ? '원래 저장 결과 확인' : state.userMessageEditId ? '수정 저장' : '메시지 저장'}</button>
           </div>
         </div>
-        <div class="settings-sub-card">
-          <div class="section-head" style="margin-bottom:10px">
-            <h3 style="margin:0;font-size:16px;font-weight:900">등록된 메시지</h3>
-            <button class="btn btn-outline" data-action="reload-user-messages">새로고침</button>
-          </div>
-          ${state.userMessagesLoading ? `<div class="center muted" style="padding:14px">메시지를 불러오는 중입니다.</div>` : messages.length ? messages.map(message => {
-            const targetText = normalizeUserMessageTargetType(message.targetType) === 'ALL' ? '전체 사용자' : `개별 ${Number((message.targetUserIds || []).length)}명`;
-            return `
-              <div class="request-card" style="margin-bottom:8px">
-                <div class="request-head">
-                  <div>
-                    <div class="request-name">${escapeHtml(message.title || '제목 없음')}</div>
-                    <div class="request-meta">${escapeHtml(targetText)} · ${escapeHtml(message.startDate || '')} ~ ${escapeHtml(message.endDate || '')} · ${message.active !== false ? '활성' : '비활성'}</div>
-                  </div>
-                </div>
-                <div class="request-meta" style="white-space:pre-wrap">${escapeHtml(message.body || '')}</div>
-                <div class="request-actions">
-                  <button class="btn btn-blue" data-action="edit-user-message" data-message-id="${escapeHtml(message.id)}">수정</button>
-                  <button class="btn btn-rose" data-action="delete-user-message" data-message-id="${escapeHtml(message.id)}">삭제</button>
-                </div>
-              </div>
-            `;
-          }).join('') : `<div class="center muted" style="padding:16px">등록된 메시지가 없습니다.</div>`}
-        </div>
-        <div class="modal-actions">
-          <button class="btn btn-gray" data-action="close-settings-panel">닫기</button>
-        </div>
-      `, 'large tall');
+        <div class="settings-sub-card"><div class="section-head" style="margin-bottom:10px"><h3 style="margin:0;font-size:16px;font-weight:900">등록된 메시지</h3><button type="button" class="btn btn-outline" data-action="reload-user-messages">새로고침</button></div><div id="userMessageSavedList">${renderUserMessageList()}</div></div>
+        <div class="modal-actions"><button class="btn btn-gray" data-action="close-settings-panel">닫기</button></div>
+      `,'large tall');
     }
 
     async function handleSaveUserMessage(){
-      const draft = state.userMessageDraft || getDefaultUserMessageDraft();
-      const title = String(draft.title || '').trim();
-      const body = String(draft.body || '').trim();
-      const targetType = normalizeUserMessageTargetType(draft.targetType);
-      const targetUserIds = targetType === 'USERS' ? Array.from(new Set((draft.targetUserIds || []).map(value => String(value || '').trim()).filter(Boolean))) : [];
-      const startDate = String(draft.startDate || getTodayString()).slice(0, 10);
-      const endDate = String(draft.endDate || startDate).slice(0, 10);
-      if(!title){ showMessage('메시지 제목을 입력해주세요.'); return; }
-      if(!body){ showMessage('메시지 내용을 입력해주세요.'); return; }
-      if(targetType === 'USERS' && !targetUserIds.length){ showMessage('개별 대상 사용자를 선택해주세요.'); return; }
-      if(startDate && endDate && startDate > endDate){ showMessage('종료일은 시작일 이후로 설정해주세요.'); return; }
-      const existing = state.userMessageEditId ? (state.userMessages || []).find(item => String(item.id || '') === String(state.userMessageEditId)) : null;
-      const now = new Date().toISOString();
-      const message = normalizeUserMessageRecord({
-        ...(existing || {}),
-        id: existing ? existing.id : makeUserMessageId(),
-        title,
-        body,
-        targetType,
-        targetUserIds,
-        startDate,
-        endDate,
-        active: draft.active !== false,
-        createdAt: existing && existing.createdAt ? existing.createdAt : now,
-        updatedAt: now
-      });
-      if(!message){ showMessage('메시지 데이터를 만들 수 없습니다.'); return; }
+      const context = state.userMessageSaveContext, cloud = getUserMessageCloudStore();
+      if(!isUserMessageSaveContextCurrent(context)){ showMessage('관리자 로그인을 확인한 뒤 메시지 화면을 다시 열어주세요.'); return; }
+      if(isUserMessageSaveBusy()) return;
       try{
-        await saveUserMessageDocument(message, existing ? 'user-message-update' : 'user-message-create');
+        if(!context.pending){
+          if(Object.keys(window.localStorage).some(key=>key.startsWith(context.key))) throw new Error('원래 메시지 요청이 남아 있습니다. 메시지 화면을 다시 열어 먼저 확인해주세요.');
+          const fallback = state.userMessageDraft || getDefaultUserMessageDraft(), value = (id,otherwise) => { const input = modalRoot.querySelector('#'+id); return input ? input.value : otherwise; };
+          const draft = {...fallback,title:value('userMessageTitle',fallback.title),body:value('userMessageBody',fallback.body),targetType:value('userMessageTargetType',fallback.targetType),startDate:value('userMessageStartDate',fallback.startDate),endDate:value('userMessageEndDate',fallback.endDate),active:value('userMessageActive',String(fallback.active !== false)) === 'true'};
+          state.userMessageDraft = draft;
+          if(normalizeUserMessageTargetType(draft.targetType) === 'USERS') throw new Error('개인 메시지는 수신 보호 설정이 완료될 때까지 저장을 중단합니다.');
+          if(!String(draft.title || '').trim() || !String(draft.body || '').trim()) throw new Error('메시지 제목과 내용을 입력해주세요.');
+          if(!isUserMessageCalendarDate(draft.startDate) || !isUserMessageCalendarDate(draft.endDate) || draft.startDate > draft.endDate) throw new Error('표시 시작일과 종료일을 올바르게 입력해주세요.');
+          const existing = state.userMessageEditId ? (state.userMessages || []).find(v=>v.id===state.userMessageEditId) : null;
+          if(state.userMessageEditId && !existing) throw new Error('수정할 원래 메시지를 다시 확인해주세요.');
+          if(existing && normalizeUserMessageTargetType(existing.targetType) === 'USERS') throw new Error('개인 메시지의 변경은 수신 보호 설정이 완료된 뒤 진행해주세요.');
+          const now = new Date().toISOString(), message = normalizeUserMessageRecord({...draft,id:existing ? existing.id : makeUserMessageId(),targetUserIds:[],createdAt:existing ? existing.createdAt : now,updatedAt:now,deletedAt:''});
+          const pending = {version:1,id:uid('message-save'),kind:existing ? 'UPDATE':'CREATE',message,beforeFingerprint:existing ? cloud.fingerprint(existing):null,beforeRevision:existing ? String(existing._messageRevision || '') : ''};
+          const key = context.key + pending.id, serialized = JSON.stringify(pending), previous = window.localStorage.getItem(key);
+          if(previous && previous !== serialized) throw new Error('원래 메시지 요청이 남아 있어 새 저장을 중단했습니다.');
+          window.localStorage.setItem(key,serialized);
+          if(window.localStorage.getItem(key) !== serialized) throw new Error('메시지 요청을 보존하지 못해 저장을 중단했습니다.');
+          context.pending = pending;
+        }
+      }catch(error){ showMessage(error.message); return; }
+      const token = {context}; state.userMessageSaveToken = token; render();
+      try{
+        const pending = context.pending, matches = record => record && cloud.fingerprint(record) === cloud.fingerprint(pending.message);
+        let result = await cloud.readMessage(pending.message.id);
+        if(!isUserMessageSaveContextCurrent(context)) return;
+        if(!matches(result.message)){
+          if((result.exists && (pending.kind === 'CREATE' || cloud.fingerprint(result.message) !== pending.beforeFingerprint || String(result.message._messageRevision || '') !== pending.beforeRevision)) || (!result.exists && pending.kind === 'UPDATE')){
+            context.conflict = result.message || {id:pending.message.id,missing:true};
+            if(result.message) rememberUserMessageRecord(result.message);
+            throw new Error('같은 번호의 서버 내용이 달라 덮어쓰지 않았습니다. 원래 요청과 현재 서버 내용을 확인해주세요.');
+          }
+          if(!window.localStorage.getItem(context.key + pending.id)) throw new Error('원래 요청의 보존 기록이 없어 새 저장을 중단했습니다.');
+          await saveUserMessageDocument(pending.message,'user-message-original-save',{originalIntent:{kind:pending.kind,beforeFingerprint:pending.beforeFingerprint,beforeRevision:pending.beforeRevision}});
+          if(!isUserMessageSaveContextCurrent(context)) return;
+          result = await cloud.readMessage(pending.message.id);
+          if(!isUserMessageSaveContextCurrent(context)) return;
+          if(!matches(result.message)) throw new Error('원래 번호의 저장 내용을 아직 확인하지 못했습니다.');
+        }
+        rememberUserMessageRecord(result.message);
+        clearPendingUserMessageSave(context);
         resetUserMessageDraft();
-        render();
-        showMessage(existing ? '메시지가 수정되었습니다.' : '메시지가 저장되었습니다.');
+        showMessage('서버에서 원래 메시지 저장을 확인했습니다. 수신자의 확인과는 다릅니다.');
       }catch(error){
-        console.error('사용자 메시지 저장 실패', error);
-        showMessage('메시지 저장에 실패했습니다.');
-      }
+        if(isUserMessageSaveContextCurrent(context)){
+          if(error.code === 'user-message/conflict'){ context.conflict = error.currentMessage || {id:context.pending.message.id,missing:true}; if(error.currentMessage) rememberUserMessageRecord(error.currentMessage); }
+          showMessage('메시지 저장 결과를 확인하지 못했습니다. 원래 번호로 다시 확인해주세요. ' + String(error.message || ''));
+        }
+      }finally{ if(state.userMessageSaveToken === token) state.userMessageSaveToken = null; if(state.activeSettingsPanel === 'USER_MESSAGE') render(); }
     }
 
     async function handleDeleteUserMessage(messageId){
+      if(state.userMessageSaveContext?.pending || isUserMessageSaveBusy()){ showMessage('원래 메시지 저장 결과를 먼저 확인해주세요.'); return; }
       const message = (state.userMessages || []).find(item => String(item.id || '') === String(messageId || ''));
       if(!message){ showMessage('메시지를 찾을 수 없습니다.'); return; }
       if(!window.confirm('이 메시지를 삭제하시겠습니까?')) return;
@@ -47229,10 +47359,10 @@ body.mobile-tablet-device .pos-keyboard-btn{
           state.holidayDraft = { date: getTodayString(), name: '', memo: '' };
         }
         if(state.activeSettingsPanel === 'USER_MESSAGE'){
-          resetUserMessageDraft();
+          bindUserMessagePanelContext();
         }
         render();
-        if(state.activeSettingsPanel === 'USER_MESSAGE'){
+        if(state.activeSettingsPanel === 'USER_MESSAGE' && isUserMessageSaveContextCurrent(state.userMessageSaveContext)){
           loadUserMessageDocuments('user-message-panel-open', { force:true, required:true, renderAfter:true });
         }
       }
@@ -47244,12 +47374,22 @@ body.mobile-tablet-device .pos-keyboard-btn{
         }
         state.activeUserMessagePopupId = '';
         render();
-        window.setTimeout(() => { maybeOpenUserMessagePopupForUser(state.selectedUserId); }, 0);
+        const entry = state.userMessageEntryGeneration;
+        window.setTimeout(() => {
+          if(state.selectedUserId === userId && state.userMessageEntryGeneration === entry) maybeOpenUserMessagePopupForUser(userId,{entry,advance:true});
+        }, 0);
+      }
+      else if(action === 'retry-user-messages'){
+        maybeOpenUserMessagePopupForUser(state.selectedUserId,{force:true});
+      }
+      else if(action === 'use-user-message-server'){
+        useUserMessageServerVersion();
       }
       else if(action === 'save-user-message'){
         handleSaveUserMessage();
       }
       else if(action === 'cancel-user-message-edit'){
+        if(state.userMessageSaveContext?.pending || isUserMessageSaveBusy()){ showMessage('원래 메시지 저장 결과를 먼저 확인해주세요.'); return; }
         resetUserMessageDraft();
         render();
       }
@@ -47270,19 +47410,10 @@ body.mobile-tablet-device .pos-keyboard-btn{
         render();
       }
       else if(action === 'edit-user-message'){
+        if(state.userMessageSaveContext?.pending || isUserMessageSaveBusy()){ showMessage('원래 메시지 저장 결과를 먼저 확인해주세요.'); return; }
         const message = (state.userMessages || []).find(item => String(item.id || '') === String(btn.dataset.messageId || ''));
         if(!message){ showMessage('메시지를 찾을 수 없습니다.'); return; }
-        state.userMessageEditId = message.id;
-        state.userMessageUserSearch = '';
-        state.userMessageDraft = {
-          targetType: normalizeUserMessageTargetType(message.targetType),
-          targetUserIds: Array.isArray(message.targetUserIds) ? [...message.targetUserIds] : [],
-          title: message.title || '',
-          body: message.body || '',
-          startDate: message.startDate || getTodayString(),
-          endDate: message.endDate || message.startDate || getTodayString(),
-          active: message.active !== false
-        };
+        setUserMessageDraftFromRecord(message);
         render();
       }
       else if(action === 'delete-user-message'){
@@ -48892,6 +49023,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
     };
 
     window.OrderModule = {
+    clearUserMessagesForSessionChange,
       getHistoryTimeInfoForOrder:getOrderHistoryTimeInfo,
       getConfirmedStageCompletions:getConfirmedOrderStageCompletions,
       state,
@@ -53607,6 +53739,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
 
   function beginOperatorLogin(){
     operatorAuthGeneration += 1;
+    if(window.OrderModule && typeof window.OrderModule.clearUserMessagesForSessionChange === 'function') window.OrderModule.clearUserMessagesForSessionChange();
     verifiedAdminUid = '';
     verifiedManagerUid = '';
     if(window.HaetsalRealtimeScope) window.HaetsalRealtimeScope.stopAll();
@@ -53619,6 +53752,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
     if((role === 'ADMIN' && !window.HaetsalAdminAuth.isVerified())
       || (role === 'MANAGER' && !window.HaetsalManagerAuth.isVerified())){
       if(window.HaetsalOperatorSession) window.HaetsalOperatorSession.clear();
+      if(window.OrderModule && typeof window.OrderModule.clearUserMessagesForSessionChange === 'function') window.OrderModule.clearUserMessagesForSessionChange();
       module.openDashboard(role);
     }
     const tumbler = window.TumblerModule;
@@ -53698,6 +53832,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
 
   async function restoreAnonymousAfterAdminAuth(){
     operatorAuthGeneration += 1;
+    if(window.OrderModule && typeof window.OrderModule.clearUserMessagesForSessionChange === 'function') window.OrderModule.clearUserMessagesForSessionChange();
     verifiedAdminUid = '';
     verifiedManagerUid = '';
     restrictUnverifiedOperatorViews();
@@ -53787,6 +53922,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       const identityChanged = observedAuthUser !== undefined && observedAuthUser !== user;
       if(identityChanged){
         operatorAuthGeneration += 1;
+        if(window.OrderModule && typeof window.OrderModule.clearUserMessagesForSessionChange === 'function') window.OrderModule.clearUserMessagesForSessionChange();
         verifiedAdminUid = '';
         verifiedManagerUid = '';
         if(window.HaetsalRealtimeScope) window.HaetsalRealtimeScope.stopAll();
@@ -63610,6 +63746,39 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
     readCurrentRecords:readOfflineCouponEditCurrentCloudRecords
   };
 
+  function makeUserMessageFingerprint(record){
+    const source = record && typeof record === 'object' ? record : {};
+    const type = String(source.targetType || 'ALL').toUpperCase() === 'USERS' ? 'USERS' : 'ALL';
+    return JSON.stringify({id:String(source.id || '').trim(),title:String(source.title || '').trim(),body:String(source.body || '').trim(),targetType:type,targetUserIds:type === 'USERS' && Array.isArray(source.targetUserIds) ? Array.from(new Set(source.targetUserIds.map(value=>String(value || '').trim()).filter(Boolean))) : [],startDate:String(source.startDate || '').slice(0,10),endDate:String(source.endDate || source.startDate || '').slice(0,10),active:source.active !== false,deletedAt:String(source.deletedAt || '')});
+  }
+
+  function getUserMessageCloudRevision(raw){
+    if(raw && raw.clientWriteId) return 'write:' + String(raw.clientWriteId);
+    const value = raw && (raw.serverUpdatedAt || raw.updatedAt);
+    if(value && Number.isInteger(value.seconds) && Number.isInteger(value.nanoseconds)) return 'time:' + value.seconds + ':' + value.nanoseconds;
+    return value ? 'legacy:' + String(value) : '';
+  }
+
+  function assertUserMessageCloudSession(session, adminRequired){
+    if(!session.user || session.user !== auth.currentUser || session.generation !== operatorAuthGeneration || (adminRequired && !window.HaetsalAdminAuth.isVerified())) throw Object.assign(new Error('메시지 확인 계정이 변경되었습니다.'),{code:'auth/session-changed'});
+    if((window.HaetsalRuntimeGuard && window.HaetsalRuntimeGuard.isStopped()) || (window.HaetsalFirestoreQuotaGuard && window.HaetsalFirestoreQuotaGuard.isBlocked())) throw new Error('메시지 요청이 안전 중단되었습니다.');
+  }
+
+  async function readUserMessageCloudRecord(messageId){
+    const id = String(messageId || '').trim(), session = {user:auth.currentUser,generation:operatorAuthGeneration};
+    if(!id) throw new Error('원래 메시지 번호가 없습니다.');
+    assertUserMessageCloudSession(session,true);
+    await runArchiveCloudPromiseWithTimeout(firebaseReadyPromise,ORDER_ARCHIVE_CLOUD_READY_TIMEOUT_MS,'Firebase 준비 확인 시간이 초과되었습니다.');
+    assertUserMessageCloudSession(session,true);
+    try{
+      const snapshot = await runArchiveCloudPromiseWithTimeout(getDocFromServer(doc(db,'haetsalCombinedApp',makeUserMessageDocId(id))),ORDER_ARCHIVE_CLOUD_READ_TIMEOUT_MS,'원래 메시지 서버 확인 시간이 초과되었습니다.');
+      assertUserMessageCloudSession(session,true);
+      const message = snapshot.exists() ? normalizeUserMessageCloudPayload(snapshot) : null;
+      if(snapshot.exists() && (!message || message.id !== id)) throw new Error('원래 메시지 번호와 서버 자료가 일치하지 않습니다.');
+      return {exists:snapshot.exists(),message,serverVerified:true};
+    }catch(error){ if(window.HaetsalFirestoreQuotaGuard && typeof window.HaetsalFirestoreQuotaGuard.mark === 'function') window.HaetsalFirestoreQuotaGuard.mark(error); throw error; }
+  }
+
   function sanitizeUserMessageDocPart(value){
     return String(value || '').trim().replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 180);
   }
@@ -63632,54 +63801,69 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       payloadKind:'user-message',
       id: id || docId.replace(/^user_message_/, ''),
       docId: data.docId || docId,
-      storageLocation:data.storageLocation || 'haetsalCombinedApp'
+      storageLocation:data.storageLocation || 'haetsalCombinedApp',
+      _messageRevision:getUserMessageCloudRevision(raw)
     };
   }
 
   async function saveUserMessageCloudRecord(message, options){
-    const source = message && typeof message === 'object' ? message : {};
-    const messageId = String(source.id || '').trim();
+    const source = message && typeof message === 'object' ? message : {}, opts = options || {};
+    const messageId = String(source.id || '').trim(), session = {user:auth.currentUser,generation:operatorAuthGeneration};
     if(!messageId) throw new Error('사용자 메시지 ID가 없습니다.');
-    await runArchiveCloudPromiseWithTimeout(firebaseReadyPromise, ORDER_ARCHIVE_CLOUD_READY_TIMEOUT_MS, 'Firebase 준비 확인 시간이 초과되었습니다.');
-    const savedAt = new Date().toISOString();
-    const docId = makeUserMessageDocId(messageId);
-    const finalPayload = {
-      ...source,
-      payloadKind:'user-message',
-      id:messageId,
-      docId,
-      storageLocation:'haetsalCombinedApp',
-      savedAt,
-      updatedAt:String(source.updatedAt || savedAt),
-      cloudReason:String((options && options.reason) || 'user-message-save')
-    };
-    await runArchiveCloudPromiseWithTimeout(
-      setDoc(doc(db, 'haetsalCombinedApp', docId), buildPayload(finalPayload), { merge:true }),
-      ORDER_ARCHIVE_CLOUD_WRITE_TIMEOUT_MS,
-      '사용자 메시지 저장 시간이 초과되었습니다.'
-    );
-    return finalPayload;
+    assertUserMessageCloudSession(session,true);
+    if(String(source.targetType || '').toUpperCase() === 'USERS' && !(source.deletedAt && source.active === false)) throw new Error('개인 메시지는 수신 보호 설정이 완료될 때까지 저장을 중단합니다.');
+    await runArchiveCloudPromiseWithTimeout(firebaseReadyPromise,ORDER_ARCHIVE_CLOUD_READY_TIMEOUT_MS,'Firebase 준비 확인 시간이 초과되었습니다.');
+    assertUserMessageCloudSession(session,true);
+    const savedAt = new Date().toISOString(), docId = makeUserMessageDocId(messageId);
+    const finalPayload = {...source,payloadKind:'user-message',id:messageId,docId,storageLocation:'haetsalCombinedApp',savedAt,updatedAt:String(source.updatedAt || savedAt),cloudReason:String(opts.reason || 'user-message-save')};
+    delete finalPayload._messageRevision;
+    const ref = doc(db,'haetsalCombinedApp',docId), intent = opts.originalIntent;
+    try{
+      let saved;
+      if(intent){
+        if(!['CREATE','UPDATE'].includes(intent.kind)) throw new Error('원래 메시지 요청 형식이 올바르지 않습니다.');
+        saved = await runArchiveCloudPromiseWithTimeout(runTransaction(db,async transaction => {
+          assertUserMessageCloudSession(session,true);
+          const snapshot = await transaction.get(ref);
+          assertUserMessageCloudSession(session,true);
+          const current = snapshot.exists() ? normalizeUserMessageCloudPayload(snapshot) : null;
+          if(current && makeUserMessageFingerprint(current) === makeUserMessageFingerprint(finalPayload)) return current;
+          if((intent.kind === 'CREATE' && snapshot.exists()) || (intent.kind === 'UPDATE' && (!snapshot.exists() || !current || makeUserMessageFingerprint(current) !== intent.beforeFingerprint || String(current._messageRevision || '') !== String(intent.beforeRevision || '')))) throw Object.assign(new Error('같은 번호의 서버 메시지가 변경되어 저장하지 않았습니다.'),{code:'user-message/conflict',currentMessage:current});
+          assertUserMessageCloudSession(session,true);
+          transaction.set(ref,buildPayload(finalPayload),{merge:true});
+          return finalPayload;
+        }),ORDER_ARCHIVE_CLOUD_WRITE_TIMEOUT_MS,'원래 메시지 저장 시간이 초과되었습니다.');
+      }else{
+        await runArchiveCloudPromiseWithTimeout(setDoc(ref,buildPayload(finalPayload),{merge:true}),ORDER_ARCHIVE_CLOUD_WRITE_TIMEOUT_MS,'사용자 메시지 저장 시간이 초과되었습니다.');
+        saved = finalPayload;
+      }
+      assertUserMessageCloudSession(session,true);
+      return saved;
+    }catch(error){ if(window.HaetsalFirestoreQuotaGuard && typeof window.HaetsalFirestoreQuotaGuard.mark === 'function') window.HaetsalFirestoreQuotaGuard.mark(error); throw error; }
   }
 
   async function readUserMessageCloudRecords(options){
-    await runArchiveCloudPromiseWithTimeout(firebaseReadyPromise, ORDER_ARCHIVE_CLOUD_READY_TIMEOUT_MS, 'Firebase 준비 확인 시간이 초과되었습니다.');
-    const q = query(combinedAppCollectionRef, where(documentId(), '>=', userMessageDocPrefix), where(documentId(), '<', userMessageDocPrefix + '\uf8ff'));
-    const snap = await runArchiveCloudPromiseWithTimeout(
-      getDocs(q),
-      ORDER_ARCHIVE_CLOUD_READ_TIMEOUT_MS,
-      '사용자 메시지 조회 시간이 초과되었습니다.'
-    );
-    const messages = [];
-    if(snap && snap.forEach){
-      snap.forEach(docSnap => {
-        const normalized = normalizeUserMessageCloudPayload(docSnap);
-        if(normalized && !normalized.deletedAt) messages.push(normalized);
-      });
-    }
-    return { messages, count:messages.length, reason:String((options && options.reason) || 'user-message-read') };
+    const opts = options || {}, session = {user:auth.currentUser,generation:operatorAuthGeneration};
+    await runArchiveCloudPromiseWithTimeout(firebaseReadyPromise,ORDER_ARCHIVE_CLOUD_READY_TIMEOUT_MS,'Firebase 준비 확인 시간이 초과되었습니다.');
+    assertUserMessageCloudSession(session,false);
+    const publicOnly = opts.publicOnly === true || !window.HaetsalAdminAuth.isVerified();
+    const constraints = [where(documentId(),'>=',userMessageDocPrefix),where(documentId(),'<',userMessageDocPrefix+'\uf8ff')];
+    if(publicOnly) constraints.push(where('data.targetType','==','ALL'),where('data.active','==',true));
+    const q = query(combinedAppCollectionRef,...constraints);
+    try{
+      const snapshot = await runArchiveCloudPromiseWithTimeout(getDocsFromServer(q),ORDER_ARCHIVE_CLOUD_READ_TIMEOUT_MS,'사용자 메시지 조회 시간이 초과되었습니다.');
+      assertUserMessageCloudSession(session,!publicOnly);
+      const messages = [];
+      snapshot.forEach(row => { const message = normalizeUserMessageCloudPayload(row); if(message && !message.deletedAt) messages.push(message); });
+      return {messages,count:messages.length,serverVerified:true,publicOnly,reason:String(opts.reason || 'user-message-read')};
+    }catch(error){ if(window.HaetsalFirestoreQuotaGuard && typeof window.HaetsalFirestoreQuotaGuard.mark === 'function') window.HaetsalFirestoreQuotaGuard.mark(error); throw error; }
   }
 
   window.HaetsalUserMessageCloud = {
+    getOwnerId: () => window.HaetsalAdminAuth.isVerified() ? String(auth.currentUser && auth.currentUser.uid || '') : '',
+    getSessionKey: () => JSON.stringify([auth.currentUser && auth.currentUser.uid || '',operatorAuthGeneration]),
+    fingerprint: makeUserMessageFingerprint,
+    readMessage: readUserMessageCloudRecord,
     saveMessage: saveUserMessageCloudRecord,
     readMessages: readUserMessageCloudRecords
   };
