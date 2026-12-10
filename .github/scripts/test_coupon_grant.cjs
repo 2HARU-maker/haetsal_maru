@@ -14,11 +14,11 @@ const state = {couponAmount: '30', selectedUserIds:['one'], couponAction:'CHARGE
 state.couponModalContext={ownerKey:'synthetic-owner',sessionKey:'synthetic-session',pending:null};
 const controls = {input:{value:'30', setCustomValidity(value){this.error=value;}, reportValidity(){this.reported=true;}}, confirm:{disabled:false}};
 const context = vm.createContext({state, modalRoot:{querySelector: selector => selector === '#couponAmount' ? controls.input : controls.confirm}, window:{confirm:()=>false}, showMessage:()=>{throw Error('Unexpected validation message');}});
-Object.assign(context,{getPendingCouponGrantKey:()=> 'synthetic-owner',readPendingCouponGrant:()=>null,writePendingCouponGrant:()=>{},applyCouponGrantResult:(result,rows)=>{for(const serverUser of result.users||[]){const user=context.getUserById(serverUser.id);if(user)context.applyAuthoritativeCouponUser(user,serverUser);}for(const row of rows){if((result.saved||[]).some(v=>v.id===row.history.id)&&!state.logs.some(log=>log.id===row.log.id))state.logs.push(row.log);}state.couponHistory=context.mergeCouponHistoryRecords(state.couponHistory,result.saved||[]);}});
+Object.assign(context,{getPendingCouponGrantKey:()=> 'synthetic-owner',readPendingCouponGrants:()=>[],writePendingCouponGrant:()=>{},applyCouponGrantResult:(result,rows)=>{for(const serverUser of result.users||[]){const user=context.getUserById(serverUser.id);if(user)context.applyAuthoritativeCouponUser(user,serverUser);}for(const row of rows){if((result.saved||[]).some(v=>v.id===row.history.id)&&!state.logs.some(log=>log.id===row.log.id))state.logs.push(row.log);}state.couponHistory=context.mergeCouponHistoryRecords(state.couponHistory,result.saved||[]);}});
 context.refreshPendingCouponGrant=c=>c.pending;
 context.window.HaetsalCouponBalanceGuard={getSessionKey:()=> 'synthetic-session'};
 context.window.localStorage={removeItem:()=>{}};
-for(const name of ['getCouponAmountValue','updateCouponAmountControls','stepCouponAmount','handleBulkCouponChange']) vm.runInContext(extract(name), context);
+for(const name of ['ensureNewCouponGrantTargetsAvailable','pendingGrantUserIds','getCouponAmountValue','updateCouponAmountControls','stepCouponAmount','handleBulkCouponChange']) vm.runInContext(extract(name), context);
 function test(name, check){check(); passed++;}
 test('typed 30 and minus plus retain 29 then 30 without replacing input', () => {
   assert.equal(context.getCouponAmountValue(),30);

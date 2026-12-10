@@ -7,7 +7,7 @@ function setup(){
  let seq=0,session=0,applyCalls=0,writeTargets=[],lost=false,readsFail=false;
  const state={selectedUserIds:['A','B'],couponAmount:'30',couponAction:'CHARGE',couponReason:'재료비 후원',customReason:'',logs:[],couponHistory:[],showCouponModal:true};
  const c=vm.createContext({console:{error:()=>{}},state,window:{localStorage:{getItem:k=>store.get(k)||null,setItem:(k,v)=>{store.set(k,v);c.window.localStorage[k]=v;},removeItem:k=>{store.delete(k);delete c.window.localStorage[k];}},confirm:()=>true},render:()=>{},showMessage:m=>messages.push(m),getCouponAmountValue:()=>30,getUserById:id=>users.find(u=>u.id===id),prepareCouponBalanceMutation:async u=>({currentCoupons:u.coupons,expectedVersion:u.couponBalanceVersion}),uid:()=> 'original-'+(++seq),getCurrentActorLabel:()=> '합성 관리자',normalizeCouponHistoryRecord:r=>r,ORDER_APP_VERSION:'synthetic',mergeCouponHistoryRecords:(a,b)=>Array.from(new Map([...(a||[]),...(b||[])].map(r=>[r.id,r])).values()),applyAuthoritativeSharedCouponData:()=>{},markImportantFullBackupPending:()=>{},saveData:()=>{},escapeHtml:v=>v});
- for(const name of ['getCouponBalanceVersion','applyAuthoritativeCouponUser','getPendingCouponGrantKey','readPendingCouponGrant','serializeCouponGrantIntent','refreshPendingCouponGrant','writePendingCouponGrant','openCouponGrantModal','applyCouponGrantResult','handleBulkCouponChange'])vm.runInContext(fn(name),c);
+ for(const name of ['getCouponBalanceVersion','applyAuthoritativeCouponUser','getPendingCouponGrantKey','readPendingCouponGrants','readPendingCouponGrant','pendingGrantUserIds','ensureNewCouponGrantTargetsAvailable','confirmHeldCouponGrantRows','serializeCouponGrantIntent','refreshPendingCouponGrant','writePendingCouponGrant','openCouponGrantModal','applyCouponGrantResult','handleBulkCouponChange'])vm.runInContext(fn(name),c);
  c.window.HaetsalCouponBalanceGuard={getOwnerId:()=> 'verified-admin',getSessionKey:()=> 'verified-admin:'+session,readMutationResults:async(ms,rs)=>{if(readsFail)throw Error('read unavailable');return{users:JSON.parse(JSON.stringify(users)),saved:rs.filter(r=>receipts.has(r.id)).map(r=>receipts.get(r.id)),missingUserIds:ms.filter((m,i)=>!receipts.has(rs[i].id)).map(m=>m.userId)};},applyMutationsWithEvents:async(ms,rs)=>{applyCalls++;writeTargets.push(JSON.parse(JSON.stringify(ms.map(m=>m.userId))));for(let i=0;i<ms.length;i++){if(receipts.has(rs[i].id))continue;const u=users.find(u=>u.id===ms[i].userId);const before=u.coupons;u.coupons+=rs[i].delta;u.couponBalanceVersion++;receipts.set(rs[i].id,{...rs[i],beforeCoupons:before,remainingCoupons:u.coupons});}if(lost){lost=false;readsFail=true;throw Error('ack lost after atomic commit');}return {users:JSON.parse(JSON.stringify(users)),saved:rs};}};
  c.openCouponGrantModal();
  c.window.HaetsalCouponBalanceGuard.validateMutationsWithEvents=(ms)=>{assert(ms.every(m=>Number.isSafeInteger(m.expectedCoupons)&&Number.isSafeInteger(m.nextCoupons)));};
@@ -55,6 +55,67 @@ function setup(){
   const t=setup(),release=t.hold(),first=t.c.handleBulkCouponChange();for(let i=0;i<12;i++)await Promise.resolve();
   t.c.writePendingCouponGrant({...t.state.couponModalContext.pending,integrityIssue:true});release();await first;
   assert.equal(t.calls(),0);assert(t.store.size);assert(t.messages.at(-1).includes('잔액 불일치'));
+ });
+ await test('held A does not displace B or prevent a fresh sponsorship payment',async()=>{
+  const t=setup(),guard=t.c.window.HaetsalCouponBalanceGuard,apply=guard.applyMutationsWithEvents;
+  guard.applyMutationsWithEvents=async(...args)=>({...await apply(...args),commitStatus:'COMMIT_CONFIRMED_BUT_DATA_MISMATCH',saved:[]});
+  t.state.selectedUserIds=['A'];t.c.openCouponGrantModal();await t.c.handleBulkCouponChange();
+  const pendingKey=[...t.store.keys()][0],originalReceipt=[...t.receipts.keys()][0];
+  assert.equal(t.users[0].coupons,1030);
+  guard.applyMutationsWithEvents=apply;
+  t.state.selectedUserIds=['A','B'];t.state.couponReason='기타';t.state.customReason='우유후원';
+  t.c.openCouponGrantModal();
+  assert.deepEqual([...t.state.selectedUserIds],['B']);
+  assert.deepEqual([...t.state.couponModalContext.heldIds],['A']);
+  await t.c.handleBulkCouponChange();
+  assert.deepEqual(t.targets(),[['A'],['B']]);assert.deepEqual(t.users.map(u=>u.coupons),[1030,1030]);
+  assert.equal(t.receipts.size,2);assert.equal(t.receipts.get(originalReceipt).reason,'재료비 후원');
+  assert.equal([...t.receipts.values()].find(row=>row.userId==='B').reason,'우유후원');
+  assert(t.store.has(pendingKey));assert.equal(t.store.size,1);
+ });
+ await test('checking a held receipt never grants again and releases only individually proven recipients',async()=>{
+  const t=setup(),guard=t.c.window.HaetsalCouponBalanceGuard,apply=guard.applyMutationsWithEvents;
+  guard.applyMutationsWithEvents=async(...args)=>({...await apply(...args),commitStatus:'COMMIT_CONFIRMED_BUT_DATA_MISMATCH',saved:[]});
+  await t.c.handleBulkCouponChange();
+  const read=guard.readMutationResults;
+  guard.readMutationResults=async(...args)=>{
+    const result=await read(...args);
+    const saved=result.saved.map(row=>({...row,serverVerified:true}));
+    const current=result.users.map(user=>({...user,couponsUpdatedAt:saved.find(row=>row.userId===user.id).timestamp}));
+    current[1].coupons=999;
+    return {...result,saved,users:current};
+  };
+  const key=[...t.store.keys()][0],original=JSON.parse(t.store.get(key));
+  t.c.openCouponGrantModal(original.id);await t.c.handleBulkCouponChange();
+  const checked=JSON.parse(t.store.get(key));assert.deepEqual(checked.verifiedGrantUserIds,['A']);
+  assert.deepEqual(checked.rows,original.rows);assert.equal(t.calls(),1);assert.equal(t.receipts.size,2);
+  t.state.selectedUserIds=['A'];t.c.openCouponGrantModal();assert.equal(t.state.couponModalContext.pending,null);
+  guard.readMutationResults=async(...args)=>{
+    const result=await read(...args);
+    const saved=result.saved.map(row=>({...row,serverVerified:true}));
+    const users=result.users.map(user=>{const receipt=saved.find(row=>row.userId===user.id);return {...user,coupons:receipt.remainingCoupons,couponsUpdatedAt:receipt.timestamp};});
+    return {...result,saved,users};
+  };
+  t.c.openCouponGrantModal(original.id);await t.c.handleBulkCouponChange();
+  assert.equal(t.store.size,0);assert.equal(t.calls(),1);assert.equal(t.receipts.size,2);
+ });
+ await test('legacy held receipt closes read-only after a later wallet while ambiguous wallets stay held',()=>{
+  const t=setup();
+  const record={id:'receipt',timestamp:'2026-12-10T01:10:00Z',remainingCoupons:1030,serverVerified:true};
+  const row={history:{id:'receipt'},mutation:{userId:'A',expectedVersion:4}};
+  const later={id:'A',couponBalanceVersion:8,coupons:1028,couponsUpdatedAt:'2026-12-10T01:12:00Z'};
+  const held={integrityIssue:true,rows:[row]};
+  const result={saved:[record],users:[later]};
+  assert.deepEqual([...t.c.confirmHeldCouponGrantRows(held,result).verifiedGrantUserIds],['A']);
+  assert.equal(later.coupons,1028);
+  later.couponsUpdatedAt=record.timestamp;
+  assert.equal(t.c.confirmHeldCouponGrantRows(held,result).verifiedGrantUserIds.length,0);
+  later.couponsUpdatedAt='2026-12-10T01:12:00Z';later.couponBalanceVersion=4;
+  assert.equal(t.c.confirmHeldCouponGrantRows(held,result).verifiedGrantUserIds.length,0);
+  later.couponBalanceVersion=8;
+  held.committedGrantWallets=[{id:'A',version:7,at:record.timestamp,coupons:1030}];
+  assert.deepEqual([...t.c.confirmHeldCouponGrantRows(held,result).verifiedGrantUserIds],['A']);
+  later.couponBalanceVersion=7;assert.equal(t.c.confirmHeldCouponGrantRows(held,result).verifiedGrantUserIds.length,0);
  });
  await test('newer shared wallet survives an older order user mirror without changing legacy local protection',()=>{
   const c=vm.createContext({OMIT_COUPON_FIELDS_FLAG:'synthetic-omit',str:v=>String(v||''),num:v=>Number(v||0),toSharedUser:v=>({...v}),normalizeSharedUserPreservingCouponPresence:v=>({...v}),findMatchingUser:(list,u)=>list.find(v=>v.id===u.id),normalizePersonalTumblers:v=>v||[]});

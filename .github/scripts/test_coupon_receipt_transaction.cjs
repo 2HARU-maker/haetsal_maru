@@ -34,6 +34,14 @@ function setup(){
  bounded.c.runTransaction=async(db,run)=>run({get:async id=>{reads++;if(id!=='shared'){active++;maxActive=Math.max(maxActive,active);await new Promise(r=>setTimeout(r,300));active--;}return{exists:()=>bounded.docs.has(id),data:()=>bounded.docs.get(id)};}});
  const started=Date.now(),many=await bounded.c.readCouponMutationResults(mutations,records),elapsed=Date.now()-started;
  assert.equal(many.missingUserIds.length,449);assert.equal(reads,450);assert.equal(maxActive,16);assert(elapsed<15000);assert.equal(bounded.writes.length,0);
+ const held=setup(),bRecord={...held.record,id:'coupon_log_B',userId:'B',sourceLogId:'original-B'},bMutation={...held.mutation,userId:'B',operationId:'original-B'};
+ held.docs.get('shared').users.push({id:'B',coupons:1030,couponBalanceVersion:1,couponsUpdatedAt:bRecord.timestamp});
+ held.docs.set(held.record.id,{...held.record,remainingCoupons:1020});
+ held.docs.set(bRecord.id,clone(bRecord));
+ await assert.rejects(held.c.readCouponMutationResults([held.mutation,bMutation],[held.record,bRecord]),/잔액/);
+ const reviewed=await held.c.readCouponMutationResults([held.mutation,bMutation],[held.record,bRecord],{reviewHeld:true});
+ assert.deepEqual(Array.from(reviewed.saved,row=>row.userId),['B']);
+ assert(reviewed.saved[0].serverVerified);assert.equal(held.writes.length,0);
  const overflow=setup();assert.throws(()=>overflow.c.validateCouponMutationRecords([{...overflow.mutation,nextCoupons:1000+Number.MAX_SAFE_INTEGER}],[{...overflow.record,amount:Number.MAX_SAFE_INTEGER}]),/정수/);assert.equal(overflow.writes.length,0);
  const valid=setup();valid.c.validateCouponMutationRecords([valid.mutation],[valid.record]);
  const collision=setup();collision.docs.set(collision.record.id,clone(collision.record));collision.docs.get('shared').users[0]={id:'A',coupons:1090,couponBalanceVersion:4,couponsUpdatedAt:collision.record.timestamp};assert.equal((await collision.c.readCouponMutationResults([collision.mutation],[collision.record])).saved.length,1);assert.equal(collision.writes.length,0);
