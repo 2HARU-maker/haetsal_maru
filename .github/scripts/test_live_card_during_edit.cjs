@@ -26,6 +26,36 @@ async function confirmedSnapshot(){
  Object.assign(c.currentDayLiveOrderAuthority,{dateKey:'2026-12-08',complete:true,status:'confirmed',ids:new Set(['old']),hiddenIds:new Set()});
  await h.receive([h.row('old','PRODUCTION_WAITING',1),h.row('new','PRODUCTION_WAITING',1)]);
  assert(c.state.orders.some(o=>o.id==='new'));assert(c.currentDayLiveOrderAuthority.ids.has('new'));assert.equal(visible.some(ids=>ids.includes('new')), !baseline);assert.equal(c.orderEditInputIsComposing,true);if(!baseline)assert.equal(c.preserveRemoteOrderEditModalId,'old');
+ let release;
+ const slow=new Promise(resolve=>{release=resolve;});
+ h.pending.set('slow-neighbor',{promise:slow});
+ const counter={...h.row('counter-27','PRODUCTION_WAITING',1),seq:27,items:[{menuName:'아메리카노',quantity:2,temp:'ICE',cupType:'DISPOSABLE'}]};
+ const all=h.receive([h.row('old','PRODUCTION_WAITING',1),h.row('new','PRODUCTION_WAITING',1),counter,h.row('slow-neighbor','PRODUCTION_WAITING',1)]);
+ await new Promise(resolve=>setImmediate(resolve));
+ const ready=c.state.orders.find(row=>row.id==='counter-27');
+ assert(ready);
+ assert.equal(c.shouldIncludeOrderInCurrentDayProductionQueue(ready),!baseline);
+ assert.equal(visible.some(ids=>ids.includes('counter-27')),!baseline);
+ assert.equal(ready.seq,27);
+ assert.deepEqual(Array.from(ready.items,item=>[item.menuName,item.quantity]),[['아메리카노',2]]);
+ Object.assign(c,{
+   getOrderDelayStartTime:()=>null,getOrderDelayDisplayNow:()=>0,getOrderDelayDisplayState:()=>({minutes:0,isDelayed:false}),
+   getOrderBusinessTimestamp:()=>'',formatDateTime:()=>'',getProductionCompletionControl:()=>({completeAction:'complete',completeButtonLabel:'제작완료',completionStatusHtml:''}),
+   reuseDashboardOrderCard:(_id,html)=>html,getProductionCompletionFeedbackKey:()=>'',escapeHtml:value=>String(value??''),
+   normalizeShotCount:()=>0,isOrderItemShotCountTouched:()=>false,normalizeOrderTumblerAssignment:()=>({}),
+   groupAdjacentOrderDisplayItems:items=>items,orderTempLabel:()=> '아이스',orderCupLabel:()=> '일회용컵',
+   getOrderItemCupSummary:()=> '일회용컵',getWorkShotTotalLabel:()=> ''
+ });
+ for(const name of ['getOrderTotalQuantityFromItems','getOrderTotalQuantity','getOrderItemsForDisplay','getMenuNameForWorkDisplay','renderOrderItemLines','renderPendingOrderCard']) vm.runInContext(helpers.fn(name),c);
+ const html=c.renderPendingOrderCard(ready);
+ assert.match(html,/order-work-left-seq">#27<\/div>/);
+ assert.match(html,/class="line-qty">2잔<\/span> 아이스 아메리카노/);
+ assert.match(html,/class="order-complete-count">총 2잔<\/span>/);
+ assert(!visible.some(ids=>ids.includes('slow-neighbor')));
+ release(true);await all;
+ assert.equal(c.state.orders.filter(order=>order.id==='counter-27').length,1);
+ assert.equal(c.state.editingOrderId,'old');assert.equal(c.orderEditInputIsComposing,true);
+ passed++;console.log('PASS verified counter receipt number, menu and quantity become eligible before unrelated verification settles');
  passed++;console.log('PASS actual snapshot callback retains added-card signal after two-phase authority confirmation');
 }
 confirmedSnapshot().then(()=>console.log('PASS live-card-during-edit '+passed+' actual-source synthetic cases; native SDK/browser is separate')).catch(e=>{console.error(e);process.exitCode=1;});

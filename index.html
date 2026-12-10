@@ -11526,8 +11526,8 @@ window.HaetsalFullscreen = (function(){
 </script>
 <script>
 window.HaetsalRuntimeGuard = (function(){
-  const APP_BUILD_NUMBER = 202612102112;
-  const APP_BUILD_LABEL = '20261210_2112';
+  const APP_BUILD_NUMBER = 202612102214;
+  const APP_BUILD_LABEL = '20261210_2214';
   const WRITE_SCHEMA_VERSION = 5;
   const IDLE_LIMIT_MS = 3 * 60 * 60 * 1000;
   const ACTIVITY_KEY = 'haetsalmaru_last_activity_at_v1';
@@ -22184,12 +22184,14 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
         applyVerifiedCouponBalancesToStateUsers('live-document-sync');
         if(opts.deferRender !== true){
           renderAfterRemoteOrderSync(sourceLabel || 'live-document-sync', {
-            orderEditListAdded:added > 0,
+            orderEditListAdded:added > 0 || opts.orderListMembershipAdded === true,
             orderEditUrgentIds:remoteLifecycleTransitions.map(item => String(item && item.orderId || '')).filter(Boolean)
           });
         }
       }
-      if(statisticsChanged && count === 0 && opts.deferRender !== true) renderAfterRemoteOrderSync("receipt-statistics-updated");
+      if(count === 0 && opts.deferRender !== true && (statisticsChanged || opts.orderListMembershipAdded)){
+        renderAfterRemoteOrderSync(opts.orderListMembershipAdded ? sourceLabel : "receipt-statistics-updated", {orderEditListAdded:opts.orderListMembershipAdded === true});
+      }
       return {
         statisticsChanged,
         added,
@@ -65141,6 +65143,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
               return belongsToCurrentDate ? String((order && order.id) || '').trim() : '';
             })
             .filter(Boolean);
+          const presentOrderIds = new Set(activeDocumentIds);
           const changedLiveOrders = [];
           const changedOrderSignatures = new Map();
           const remoteLifecycleRows = [];
@@ -65290,7 +65293,20 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
               }
               return;
             }
-            const applied = window.HaetsalOrderLiveQueue.receiveLiveOrderDocs(unappliedOrders, '확인된 주문별 실시간 상태', { ...snapshotMetadata, hasPendingWrites:false, statisticsScope, statisticsOrders:statisticsOrders(unappliedOrders) });
+            // A confirmed row can be shown while another row in this snapshot is still being checked.
+            // Only the final snapshot may remove unseen members or declare the entire list current.
+            let orderListMembershipAdded = false;
+            if(snapshotIsHealthy && window.OrderModule && typeof window.OrderModule.setCurrentDayLiveOrderAuthority === 'function'){
+              const verifiedOpenIds = unappliedOrders.filter(value => !isClosedLiveOrderPayload(value))
+                .map(value => String((value.order || value).id || value.orderId || '').trim())
+                .filter(id => presentOrderIds.has(id));
+              if(verifiedOpenIds.length){
+                orderListMembershipAdded = window.OrderModule.setCurrentDayLiveOrderAuthority(businessDate, verifiedOpenIds, false, {
+                  retainConfirmed:true, includeVerified:true, deferRender:true, status:'verifying'
+                });
+              }
+            }
+            const applied = window.HaetsalOrderLiveQueue.receiveLiveOrderDocs(unappliedOrders, '확인된 주문별 실시간 상태', { ...snapshotMetadata, hasPendingWrites:false, orderListMembershipAdded, statisticsScope, statisticsOrders:statisticsOrders(unappliedOrders) });
             addedOrderCards = addedOrderCards || Number(applied && applied.added || 0) > 0;
             rememberAppliedOrders(unappliedOrders);
           };
