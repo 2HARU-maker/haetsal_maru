@@ -58,4 +58,51 @@ async function confirmedSnapshot(){
  passed++;console.log('PASS verified counter receipt number, menu and quantity become eligible before unrelated verification settles');
  passed++;console.log('PASS actual snapshot callback retains added-card signal after two-phase authority confirmation');
 }
-confirmedSnapshot().then(()=>console.log('PASS live-card-during-edit '+passed+' actual-source synthetic cases; native SDK/browser is separate')).catch(e=>{console.error(e);process.exitCode=1;});
+function pendingDisplayHarness(role, editing){
+ const harness=fs.readFileSync(path.join(__dirname,'test_completion_receive.cjs'),'utf8'),cut=harness.indexOf('async function mixed(){');assert(cut>0);
+ const helpers=new Function('require','process',harness.slice(0,cut)+'\nreturn {pipeline,fn};')(require,{argv:['node','source-model',process.argv[2]||path.join(__dirname,'../../index.html')]}),h=helpers.pipeline(),c=h.c,visible=[],restores=[];
+ c.state={appRole:role,currentView:role+'_DASHBOARD',dashboardTab:'ORDERS',editingOrderId:editing?'old':'',orders:[h.row('old','PRODUCTION_WAITING',1)],users:[],logs:[],couponHistory:[],deliveryRecords:[],registrationRequests:[],sysSettings:{}};
+ Object.assign(c,{console:{info(){}},document:{activeElement:null},orderEditInputIsComposing:editing,preserveRemoteOrderEditModalId:'',deferredOrderSearchRemoteRender:false,isDashboardView:()=>true,isOrderEditInputFocusedForRemoteRender:()=>editing,isLoginModalInputActiveForRemoteRender:()=>false,isDashboardDateInputFocusedForRemoteRender:()=>false,isAdminUserSearchActiveForRemoteRender:()=>false,isOrderInputFocusedForRemoteRender:()=>false,isOrderSubmitInteractionActiveForRemoteRender:()=>false,searchTermIsComposing:false,orderEntryInputIsComposing:false,orderUserSearchSelecting:false,prepareRemoteOrderLifecycleScrollPreservation:()=>[],getActiveOrderLifecycleScrollSnapshot:()=>null,isDetachedCarryoverOrder:()=>false,shouldRejectOpenOrderByClosedLiveGuard:()=>false,isOrderClosedStatus:o=>o.workStage==='DONE',safeJsonClone:o=>JSON.parse(JSON.stringify(o)),getOrderLiveQueueTimestamp:()=>0,orderTimestamp:()=>0,normalizeReceiptStatisticsLive:o=>o,rememberReceiptStatisticsOrders:()=>false,runRevivedOrderSafetySweep(){},addAuditLog(){},persistOrderLocalSafetyPayloads(){},applyVerifiedCouponBalancesToStateUsers(){},shouldIncludeOrderInProductionQueue:()=>true,isCarryoverOrderApproved:()=>false,isCurrentBusinessDayOrder:()=>true,getOrderById:id=>c.state.orders.find(o=>o.id===id),publishRestoreSnapshot:(_p,ready,error)=>restores.push({ready,error})});
+ for(const n of ['setCurrentDayLiveOrderAuthority','shouldIncludeOrderInCurrentDayProductionQueue','mergeOrderLiveDocumentIntoState','receiveOrderLiveDocuments','finishCurrentDayLiveOrderSnapshot','renderAfterRemoteOrderSync'])vm.runInContext(helpers.fn(n),c);
+ c.render=()=>visible.push(c.state.orders.filter(c.shouldIncludeOrderInCurrentDayProductionQueue).map(o=>o.id));
+ c.window.OrderModule.setCurrentDayLiveOrderAuthority=c.setCurrentDayLiveOrderAuthority;c.window.OrderModule.finishCurrentDayLiveOrderSnapshot=c.finishCurrentDayLiveOrderSnapshot;c.window.HaetsalOrderLiveQueue.receiveLiveOrderDocs=c.receiveOrderLiveDocuments;
+ Object.assign(c.currentDayLiveOrderAuthority,{dateKey:'2026-12-08',complete:true,status:'confirmed',ids:new Set(['old']),hiddenIds:new Set()});
+ return {h,c,visible,restores};
+}
+async function pendingSnapshots(){
+ const expectDelay=process.argv.includes('--pending-baseline');
+ for(const role of ['ADMIN','MANAGER'])for(const editing of [false,true])for(const mixed of [false,true]){
+  const {h,c,visible,restores}=pendingDisplayHarness(role,editing);let release;h.pending.set('slow',{promise:new Promise(r=>release=r)});
+  const target={...h.row('counter-27','PRODUCTION_WAITING',1),seq:27,items:[{menuName:'아메리카노',temp:'ICE',quantity:2,cupType:'DISPOSABLE'}]},snapshot=h.snapshot([h.row('old','PRODUCTION_WAITING',1),target,h.row('slow','PRODUCTION_WAITING',1)],{fromCache:false,hasPendingWrites:mixed});
+  snapshot.docs.forEach(d=>d.metadata={fromCache:false,hasPendingWrites:mixed&&d.id==='live_order_old'});
+  const work=c.receive(snapshot);await new Promise(setImmediate);assert(c.state.orders.some(o=>o.id===target.id));
+  const eligible=!mixed||!expectDelay;assert.equal(c.shouldIncludeOrderInCurrentDayProductionQueue(target),eligible);assert.equal(visible.some(ids=>ids.includes(target.id)),eligible);assert(!visible.some(ids=>ids.includes('slow')));assert(!restores.some(r=>r.ready));
+  assert.equal(c.state.editingOrderId,editing?'old':'');assert.equal(c.orderEditInputIsComposing,editing);release(true);await work;
+  assert.equal(c.state.orders.filter(o=>o.id===target.id).length,1);assert.equal(c.shouldIncludeOrderInCurrentDayProductionQueue(target),true);if(mixed)assert(!restores.some(r=>r.ready));
+  passed++;console.log('PASS '+role+' '+(editing?'editing':'waiting')+' '+(mixed?'own pending write':'fully confirmed')+' shows only individually verified new receipt');
+ }
+ for(const mode of ['cache','own-pending','guard-false','guard-null','stored-guard-null','initial-guard-null']){
+  const {h,c,visible,restores}=pendingDisplayHarness('MANAGER',false),target=h.row('blocked','PRODUCTION_WAITING',1);
+  if(mode==='stored-guard-null')c.state.orders.push(target);
+  if(mode==='initial-guard-null')Object.assign(c.currentDayLiveOrderAuthority,{complete:false,ids:new Set()});
+  if(mode.includes('null'))h.pending.set(target.id,{promise:Promise.resolve(null)});
+  if(mode==='guard-false')h.pending.set(target.id,{promise:Promise.resolve(false)});
+  const metadata={fromCache:mode==='cache',hasPendingWrites:mode==='own-pending'},snapshot=h.snapshot([h.row('old','PRODUCTION_WAITING',1),target],metadata);await c.receive(snapshot);
+  assert(!visible.some(ids=>ids.includes(target.id)));if(mode!=='guard-false')assert(!c.currentDayLiveOrderAuthority.ids.has(target.id));
+  if(mode.includes('null')){assert(!restores.some(r=>r.ready));assert.equal(c.currentDayLiveOrderAuthority.status,expectDelay?'confirmed':'verifying');}
+  if(mode==='guard-false')assert(restores.some(r=>r.ready));
+  passed++;console.log('PASS '+mode+' never promotes an unverified new row or hides an incomplete confirmation');
+ }
+ const {h,c,visible,restores}=pendingDisplayHarness('MANAGER',false),target=h.row('retry-guard','PRODUCTION_WAITING',1);
+ c.state.orders.push(target);h.pending.set(target.id,{promise:Promise.resolve(null)});
+ const rows=[h.row('old','PRODUCTION_WAITING',1),target];await c.receive(h.snapshot(rows));
+ const next=h.snapshot([...rows,h.row('unrelated','PRODUCTION_WAITING',1)]);
+ next.docChanges=()=>next.docs.filter(d=>d.id==='live_order_unrelated').map(doc=>({type:'added',doc}));
+ await c.receive(next);
+ assert(!c.shouldIncludeOrderInCurrentDayProductionQueue(target));assert(!visible.some(ids=>ids.includes(target.id)));assert(!restores.some(r=>r.ready));
+ passed++;console.log('PASS failed guard stays unverified across an unrelated healthy snapshot');
+ h.pending.set(target.id,{promise:Promise.resolve(true)});await c.receive(next);
+ assert(c.shouldIncludeOrderInCurrentDayProductionQueue(target));assert(visible.some(ids=>ids.includes(target.id)));assert.equal(restores.at(-1).ready,true);
+ passed++;console.log('PASS failed guard is retried and joins only after positive confirmation');
+}
+confirmedSnapshot().then(pendingSnapshots).then(()=>console.log('PASS live-card-during-edit '+passed+' actual-source synthetic cases; native SDK/browser is separate')).catch(e=>{console.error(e);process.exitCode=1;});
