@@ -11526,8 +11526,8 @@ window.HaetsalFullscreen = (function(){
 </script>
 <script>
 window.HaetsalRuntimeGuard = (function(){
-  const APP_BUILD_NUMBER = 202612102214;
-  const APP_BUILD_LABEL = '20261210_2214';
+  const APP_BUILD_NUMBER = 202612110021;
+  const APP_BUILD_LABEL = '20261211_0021';
   const WRITE_SCHEMA_VERSION = 5;
   const IDLE_LIMIT_MS = 3 * 60 * 60 * 1000;
   const ACTIVITY_KEY = 'haetsalmaru_last_activity_at_v1';
@@ -64712,7 +64712,8 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
           if(!item.value) return null;
           const guardResult = await item.verification;
           if(guardResult === true && typeof opts.onVerified === 'function') await notifyVerified(item.value);
-          return guardResult === false ? null : item.value;
+          if(guardResult !== true && guardResult !== false && typeof opts.onUnverified === 'function') opts.onUnverified(item.value);
+          return guardResult === true ? item.value : null;
         }));
         return checked.filter(Boolean);
       }finally{
@@ -65121,6 +65122,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
             return;
           }
           let addedOrderCards = false;
+          let hasUnverifiedOrders = false;
           const isInitialSnapshot = !initialSnapshotReceived;
           if(snapshotIsHealthy) initialSnapshotReceived = true;
           const statisticsScope = getOrderStatisticsScope();
@@ -65239,7 +65241,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
           }).filter(Boolean);
           const finishSnapshot = verifiedOrders => {
             let authorityChanged = false;
-            if(verifiedRowsOnly && window.OrderModule && typeof window.OrderModule.setCurrentDayLiveOrderAuthority === 'function'){
+            if((verifiedRowsOnly || hasUnverifiedOrders) && window.OrderModule && typeof window.OrderModule.setCurrentDayLiveOrderAuthority === 'function'){
               const verifiedIds = verifiedOrders.filter(value => !isClosedLiveOrderPayload(value))
                 .map(value => String((value.order || value).id || value.orderId || '').trim()).filter(Boolean);
               const pendingIds = snapshot.docs.filter(docSnap => docSnap.metadata && docSnap.metadata.hasPendingWrites)
@@ -65252,7 +65254,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
                 deferRender:true,
                 retainConfirmed:true,
                 includeVerified:true,
-                status:snapshot.size >= LIVE_OPEN_ORDER_QUERY_LIMIT ? 'partial' : 'pending-write',
+                status:hasUnverifiedOrders ? 'verifying' : snapshot.size >= LIVE_OPEN_ORDER_QUERY_LIMIT ? 'partial' : 'pending-write',
                 pendingIds,
                 pendingMembershipChanged:snapshot.docChanges().some(change => change.type === 'removed' && change.doc.metadata && change.doc.metadata.hasPendingWrites)
               });
@@ -65274,7 +65276,8 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
             }
             if(!verifiedRowsOnly || unappliedOrders.length) syncOrderGuardVerifications(true);
             restoreProof.partial = snapshot.size >= LIVE_OPEN_ORDER_QUERY_LIMIT;
-            publishRestoreSnapshot(restoreProof, serverAuthorityComplete, restoreProof.partial ? 'live-order-list-partial' : '');
+            publishRestoreSnapshot(restoreProof, serverAuthorityComplete && !hasUnverifiedOrders,
+              hasUnverifiedOrders ? 'live-order-guard-unverified' : restoreProof.partial ? 'live-order-list-partial' : '');
           };
           const applyVerifiedOrders = verifiedOrders => {
             if(!restoreProof.isCurrent() || isScopedRealtimeGuardBlocked()) return;
@@ -65296,7 +65299,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
             // A confirmed row can be shown while another row in this snapshot is still being checked.
             // Only the final snapshot may remove unseen members or declare the entire list current.
             let orderListMembershipAdded = false;
-            if(snapshotIsHealthy && window.OrderModule && typeof window.OrderModule.setCurrentDayLiveOrderAuthority === 'function'){
+            if((snapshotIsHealthy || verifiedRowsOnly) && window.OrderModule && typeof window.OrderModule.setCurrentDayLiveOrderAuthority === 'function'){
               const verifiedOpenIds = unappliedOrders.filter(value => !isClosedLiveOrderPayload(value))
                 .map(value => String((value.order || value).id || value.orderId || '').trim())
                 .filter(id => presentOrderIds.has(id));
@@ -65320,14 +65323,15 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
             return filterIncomingOrdersByCloudGuards(changedLiveOrders, {
               liveQueryGeneration:guardVerificationGeneration,
               // Each row has its own completed checks; list authority still waits for all rows.
-              onVerified:applyVerifiedOrders
+              onVerified:applyVerifiedOrders,
+              onUnverified:() => { hasUnverifiedOrders = true; }
             }).then(verifiedOrders => {
               if(!restoreProof.isCurrent() || isScopedRealtimeGuardBlocked()) return;
               if(currentSnapshotSequence !== snapshotSequence){
                 applyVerifiedOrders(verifiedOrders);
                 return;
               }
-              replayServerSnapshot = verifiedRowsOnly;
+              replayServerSnapshot = verifiedRowsOnly || hasUnverifiedOrders;
               finishSnapshot(verifiedOrders);
             });
           }else{
