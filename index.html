@@ -11526,8 +11526,8 @@ window.HaetsalFullscreen = (function(){
 </script>
 <script>
 window.HaetsalRuntimeGuard = (function(){
-  const APP_BUILD_NUMBER = 202612150106;
-  const APP_BUILD_LABEL = '20261215_0106';
+  const APP_BUILD_NUMBER = 202612150116;
+  const APP_BUILD_LABEL = '20261215_0116';
   const WRITE_SCHEMA_VERSION = 5;
   const IDLE_LIMIT_MS = 3 * 60 * 60 * 1000;
   const ACTIVITY_KEY = 'haetsalmaru_last_activity_at_v1';
@@ -13029,12 +13029,14 @@ window.HaetsalSharedStore = (function(){
     const ORDER_COMPLETION_REQUEST_QUEUE_LOCAL_KEY = 'haetsalmaru_order_completion_queue_v1';
     const ORDER_COMPLETION_REQUEST_QUEUE_MAX_COUNT = 500;
     const ORDER_COMPLETION_REQUEST_RETRY_BATCH_LIMIT = 2;
-    const ORDER_COMPLETION_REQUEST_RETRY_MIN_DELAY_MS = 60 * 1000;
+    const ORDER_COMPLETION_REQUEST_CONCURRENCY = 3;
     const ORDER_COMPLETION_MANUAL_RECLICK_BLOCK_MS = 10 * 1000;
     const ORDER_COMPLETION_PROCESSING_LEASE_MS = 2 * 60 * 1000;
     const ORDER_STAGE_TRANSITION_QUEUE_LOCAL_KEY = 'haetsalmaru_order_stage_transition_queue_v1';
     const ORDER_STAGE_TRANSITION_QUEUE_MAX_COUNT = 500;
-    let completionRequestSerialTail = Promise.resolve();
+    const completionRequestSlots = [];
+    let completionRequestActive = 0;
+    const stageRecoveryWaiters = new Map();
     const completionRequestTaskByKey = new Map();
     const completionRequestLeaseRetryTimers = new Map();
     const productionCompletionInteractionBusyOrderIds = new Set();
@@ -13043,6 +13045,9 @@ window.HaetsalSharedStore = (function(){
     let completedFollowupRetryRunnerPromise = null;
     let completedFollowupRetryTimer = null;
     let orderStageTransitionRetryRunnerPromise = null;
+    let lastCompletionHydrationSession = '';
+    let lastCompletionHydrationAt = 0;
+    let orderRecoveryTimer = null;
     let addUserSaveInFlight = false;
     const ORDER_CANCELLED_FOLLOWUP_QUEUE_LOCAL_KEY = 'haetsalmaru_order_cancelled_followup_queue_v1';
     const ORDER_CANCELLED_FOLLOWUP_QUEUE_MAX_COUNT = 500;
@@ -20316,7 +20321,7 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
     }
 
     const ORDER_SUBMISSION_FAILURE_LOCAL_KEY = 'haetsal_order_submission_failure_v1';
-    let lastOrderSubmissionFailure = null;
+    const pendingOrderSubmissions = new Map();
     const restoredOrderRentUsers = new Set();
 
     function orderRentRecoveryKey(userId){
@@ -20419,21 +20424,36 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
 
     function rememberOrderSubmissionFailure(details){
       const normalized = normalizeOrderSubmissionFailure(details);
-      lastOrderSubmissionFailure = normalized;
+      const previous = pendingOrderSubmissions.get(normalized.userId);
+      // Diagnostics and earlier preflight failures must not replace unresolved commit evidence.
+      if(normalized.needsCheck && normalized.orderId && (!previous || (previous.orderId === normalized.orderId
+        && previous.stage.startsWith('SEQUENCE_') && !normalized.stage.startsWith('SEQUENCE_')))){
+        pendingOrderSubmissions.set(normalized.userId, normalized);
+      }
       window.__HAETSAL_LAST_ORDER_SUBMISSION_FAILURE__ = { ...normalized };
       return normalized;
     }
 
+    function getPendingOrderSubmission(userId){
+      const pending = pendingOrderSubmissions.get('') || pendingOrderSubmissions.get(String(userId || ''));
+      return pending ? { ...pending } : null;
+    }
+
     function clearOrderSubmissionFailureIfMatches(orderId){
       const targetOrderId = String(orderId || '');
-      if(!targetOrderId || !lastOrderSubmissionFailure || String(lastOrderSubmissionFailure.orderId || '') !== targetOrderId) return false;
-      lastOrderSubmissionFailure = null;
-      window.__HAETSAL_LAST_ORDER_SUBMISSION_FAILURE__ = null;
-      return true;
+      if(!targetOrderId) return false;
+      if(window.__HAETSAL_LAST_ORDER_SUBMISSION_FAILURE__?.orderId === targetOrderId){
+        window.__HAETSAL_LAST_ORDER_SUBMISSION_FAILURE__ = null;
+      }
+      for(const [userId, pending] of pendingOrderSubmissions){
+        if(pending.orderId === targetOrderId) return pendingOrderSubmissions.delete(userId);
+      }
+      return false;
     }
 
     function saveOrderSubmissionFailureLocal(details, firestoreError){
-      const normalized = rememberOrderSubmissionFailure(details);
+      // A late failure saving a diagnostic is not a new failed order.
+      const normalized = normalizeOrderSubmissionFailure(details);
       try{
         if(!window.localStorage) return false;
         const firestoreErrorDetails = getOrderSubmissionErrorDetails(firestoreError, 'submission-attempt-save-failed');
@@ -20621,8 +20641,23 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
       if(!window.firebaseReadyPromise || !window.runtimePolicyReadyPromise){
         throw createOrderSubmissionError('order-write-preflight-not-ready', 'order-write-preflight-not-ready');
       }
-      await window.firebaseReadyPromise;
-      await window.runtimePolicyReadyPromise;
+      const connection = window.HaetsalConnection?.getState?.();
+      if(['failed','blocked'].includes(connection?.state)
+        && window.HaetsalRuntimeGuard?.getRuntimePolicy?.()?.checked !== true){
+        throw createOrderSubmissionError('order-write-preflight-not-ready');
+      }
+      // Only wait for readiness. A late resolution cannot continue this submission.
+      let deadline;
+      try{
+        await Promise.race([
+          Promise.all([window.firebaseReadyPromise, window.runtimePolicyReadyPromise]),
+          new Promise((_, reject) => {
+            deadline = setTimeout(() => reject(createOrderSubmissionError('order-write-preflight-timeout')), 6000);
+          })
+        ]);
+      }finally{
+        clearTimeout(deadline);
+      }
       if(!window.firebaseAuth || !window.firebaseAuth.currentUser){
         throw createOrderSubmissionError('firebase-auth-not-ready', 'firebase-auth-not-ready');
       }
@@ -20658,11 +20693,9 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
     }
 
     async function verifyPendingOrderSubmissionBeforeNewOrder(userId){
-      const pending = lastOrderSubmissionFailure && lastOrderSubmissionFailure.needsCheck === true
-        ? { ...lastOrderSubmissionFailure }
-        : null;
+      const pending = getPendingOrderSubmission(userId);
       if(!pending || !String(pending.orderId || '')) return { allowNewOrder:true, orderId:'' };
-      if(String(pending.userId || '') && String(pending.userId || '') !== String(userId || '')){
+      if(!pending.userId || pending.userId !== String(userId || '')){
         return { allowNewOrder:false, orderId:String(pending.orderId || ''), needsCheck:true };
       }
       const api = window.HaetsalLiveOrderDocs;
@@ -20850,42 +20883,7 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
         return failure;
       }
       try{
-        if(!window.firebaseReadyPromise || !window.runtimePolicyReadyPromise){
-          throw createOrderSubmissionError('order-write-preflight-not-ready', 'order-write-preflight-not-ready');
-        }
-        await window.firebaseReadyPromise;
-        await window.runtimePolicyReadyPromise;
-        if(!window.firebaseAuth || !window.firebaseAuth.currentUser){
-          throw createOrderSubmissionError('firebase-auth-not-ready', 'firebase-auth-not-ready');
-        }
-        const guard = window.HaetsalRuntimeGuard;
-        if(!guard || typeof guard.getRuntimePolicy !== 'function'){
-          throw createOrderSubmissionError('runtime-guard-not-ready', 'runtime-guard-not-ready');
-        }
-        const policy = guard.getRuntimePolicy();
-        if(!policy || policy.checked !== true){
-          throw createOrderSubmissionError('runtime-policy-not-ready', 'runtime-policy-not-ready');
-        }
-        if(policy.exists !== true){
-          throw createOrderSubmissionError('runtime-policy-missing', 'runtime-policy-missing');
-        }
-        if(policy.writeEnabled !== true){
-          throw createOrderSubmissionError('runtime-policy-write-disabled', 'runtime-policy-write-disabled');
-        }
-        if(Number(guard.APP_BUILD_NUMBER || 0) < Number(policy.minAllowedBuildNumber || 0)){
-          throw createOrderSubmissionError('runtime-policy-build-blocked', 'runtime-policy-build-blocked');
-        }
-        if(Number(guard.WRITE_SCHEMA_VERSION || 0) < Number(policy.requiredWriteSchemaVersion || 0)){
-          throw createOrderSubmissionError('runtime-policy-schema-blocked', 'runtime-policy-schema-blocked');
-        }
-        const quotaGuard = window.HaetsalFirestoreQuotaGuard;
-        if(quotaGuard && typeof quotaGuard.isBlocked === 'function' && quotaGuard.isBlocked()){
-          throw createOrderSubmissionError('firestore-quota-retry-blocked', 'firestore-quota-retry-blocked');
-        }
-        if((typeof guard.isStopped === 'function' && guard.isStopped())
-          || (typeof guard.canWrite === 'function' && !guard.canWrite('order-sequence-preflight'))){
-          throw createOrderSubmissionError('runtime-stopped', 'runtime-stopped');
-        }
+        await assertOrderWritePreflightReady('order-sequence-preflight');
       }catch(error){
         const quotaGuard = window.HaetsalFirestoreQuotaGuard;
         if(quotaGuard && typeof quotaGuard.mark === 'function') quotaGuard.mark(error);
@@ -21066,42 +21064,7 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
         return failure;
       }
       try{
-        if(!window.firebaseReadyPromise || !window.runtimePolicyReadyPromise){
-          throw createOrderSubmissionError('order-write-preflight-not-ready', 'order-write-preflight-not-ready');
-        }
-        await window.firebaseReadyPromise;
-        await window.runtimePolicyReadyPromise;
-        if(!window.firebaseAuth || !window.firebaseAuth.currentUser){
-          throw createOrderSubmissionError('firebase-auth-not-ready', 'firebase-auth-not-ready');
-        }
-        const guard = window.HaetsalRuntimeGuard;
-        if(!guard || typeof guard.getRuntimePolicy !== 'function'){
-          throw createOrderSubmissionError('runtime-guard-not-ready', 'runtime-guard-not-ready');
-        }
-        const policy = guard.getRuntimePolicy();
-        if(!policy || policy.checked !== true){
-          throw createOrderSubmissionError('runtime-policy-not-ready', 'runtime-policy-not-ready');
-        }
-        if(policy.exists !== true){
-          throw createOrderSubmissionError('runtime-policy-missing', 'runtime-policy-missing');
-        }
-        if(policy.writeEnabled !== true){
-          throw createOrderSubmissionError('runtime-policy-write-disabled', 'runtime-policy-write-disabled');
-        }
-        if(Number(guard.APP_BUILD_NUMBER || 0) < Number(policy.minAllowedBuildNumber || 0)){
-          throw createOrderSubmissionError('runtime-policy-build-blocked', 'runtime-policy-build-blocked');
-        }
-        if(Number(guard.WRITE_SCHEMA_VERSION || 0) < Number(policy.requiredWriteSchemaVersion || 0)){
-          throw createOrderSubmissionError('runtime-policy-schema-blocked', 'runtime-policy-schema-blocked');
-        }
-        const quotaGuard = window.HaetsalFirestoreQuotaGuard;
-        if(quotaGuard && typeof quotaGuard.isBlocked === 'function' && quotaGuard.isBlocked()){
-          throw createOrderSubmissionError('firestore-quota-retry-blocked', 'firestore-quota-retry-blocked');
-        }
-        if((typeof guard.isStopped === 'function' && guard.isStopped())
-          || (typeof guard.canWrite === 'function' && !guard.canWrite('order-commit-preflight'))){
-          throw createOrderSubmissionError('runtime-stopped', 'runtime-stopped');
-        }
+        await assertOrderWritePreflightReady('order-commit-preflight');
       }catch(error){
         const quotaGuard = window.HaetsalFirestoreQuotaGuard;
         if(quotaGuard && typeof quotaGuard.mark === 'function') quotaGuard.mark(error);
@@ -32558,13 +32521,12 @@ body.mobile-tablet-device .pos-keyboard-btn{
         state.preparedOverdueOrderResponse = recoveredPreparedOverdueResponse;
       }
       const retainedRentOrder = readOrderRentRecovery(user.id);
-      const pendingOrderId = (retainedRentOrder && String(retainedRentOrder.orderId || '')) || (lastOrderSubmissionFailure && lastOrderSubmissionFailure.needsCheck === true
-        ? String(lastOrderSubmissionFailure.orderId || '')
-        : '');
-      if(pendingOrderId
-        && String(lastOrderSubmissionFailure && lastOrderSubmissionFailure.userId || '')
-        && String(lastOrderSubmissionFailure.userId || '') !== String(user.id || '')){
-        showMessage('제작대기 저장 실패');
+      const pendingSubmission = getPendingOrderSubmission(user.id);
+      const retainedOrderId = String(retainedRentOrder?.orderId || '');
+      const pendingOrderId = retainedOrderId || pendingSubmission?.orderId || '';
+      if((pendingSubmission && (!pendingSubmission.userId || pendingSubmission.orderId !== pendingOrderId))
+        || (pendingOrderId && preparedOverdueResponse?.orderId && pendingOrderId !== String(preparedOverdueResponse.orderId))){
+        showMessage('이전 주문의 접수 여부를 먼저 확인해주세요.');
         return;
       }
       const orderId = pendingOrderId || String((preparedOverdueResponse && preparedOverdueResponse.orderId) || '') || uid('order');
@@ -32635,10 +32597,17 @@ body.mobile-tablet-device .pos-keyboard-btn{
         };
         logOrderSubmissionOriginalError('신규 주문 접수번호 배정 최종 실패', error, preflightFailure);
         applyLiveOrderSaveState('error', '제작대기 저장 실패');
+        if(['order-write-preflight-timeout','order-write-preflight-not-ready'].includes(error?.code)){
+          saveOrderSubmissionFailureLocal(preflightFailure, error);
+          showMessage(pendingOrderId ? '이전 주문의 접수 여부를 확인하지 못했습니다. 연결 후 다시 확인해주세요.'
+            : '연결을 확인하지 못해 주문을 전송하지 않았습니다. 연결 후 다시 시도해주세요.');
+          return;
+        }
         await saveOrderSubmissionAttemptSafely(preflightFailure, error);
         showMessage('제작대기 저장 실패');
         return;
       }
+      if(!proxyMode && !isCurrentSubmissionDraft()) return;
       const pendingResolution = await verifyPendingOrderSubmissionBeforeNewOrder(user.id);
       if(pendingResolution && pendingResolution.committed === true){
         const committedOrder = pendingResolution.order || null;
@@ -32655,7 +32624,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
             needsCheck:false,
             stage:'COMPLETED',
             status:'COMPLETED',
-            retryCount:Number(lastOrderSubmissionFailure && lastOrderSubmissionFailure.retryCount || 0),
+            retryCount:Number(pendingSubmission?.retryCount || 0),
             errorCode:'',
             errorMessage:''
           });
@@ -32680,6 +32649,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
         showMessage('제작대기 저장 실패');
         return;
       }
+      if(!proxyMode && !isCurrentSubmissionDraft()) return;
       const couponBalancePrepared = await prepareCouponBalanceMutation(user, '주문 접수');
       if(!couponBalancePrepared) return;
       const firstItem = orderItems[0] || createDefaultOrderItem();
@@ -33076,7 +33046,9 @@ body.mobile-tablet-device .pos-keyboard-btn{
         completionRequestLeaseRetryTimers.delete(activeRequest.completionEventId);
         const queued = readCompletionRequestQueueLocal().find(item => item.completionEventId === activeRequest.completionEventId);
         if(!queued || queued.status === 'needs-check') return;
-        processCompletionRequestQueueItem(queued, { silent:false }).catch(error => {
+        const session = orderRecoverySession();
+        if(!session) return;
+        processCompletionRequestQueueItem(queued, { recoverySession:session }).catch(error => {
           markFirestoreQuotaRetryBlocked(error);
           console.warn('completion request lease retry failed', error);
         });
@@ -33100,8 +33072,9 @@ body.mobile-tablet-device .pos-keyboard-btn{
         });
         if(!normalized) return;
         if(readRevivedOrderGuardMap()[normalized.orderId]) return;
-        if(cloudStatus === 'PROCESSING'){
-          scheduleCompletionRequestAfterForeignLease(normalized, raw && raw.processingLeaseUntilMs);
+        if(cloudStatus === 'PROCESSING' && raw.processingOwnerSessionId
+          && raw.processingOwnerSessionId !== state.clientSessionId && raw.processingLeaseUntilMs > Date.now()){
+          scheduleCompletionRequestAfterForeignLease(normalized, raw.processingLeaseUntilMs);
         }
         const existing = byEventId.get(normalized.completionEventId);
         byEventId.set(normalized.completionEventId, normalizeCompletionRequestQueueItem({
@@ -33329,23 +33302,36 @@ body.mobile-tablet-device .pos-keyboard-btn{
       }
     }
 
-    async function hydrateCompletionRequestQueueFromCloud(){
-      if(completionRequestCloudHydrationPromise) return completionRequestCloudHydrationPromise;
+    async function hydrateCompletionRequestQueueFromCloud(automatic=false){
       if(!(window.HaetsalLiveOrderDocs && typeof window.HaetsalLiveOrderDocs.readOpenCompletionRequests === 'function')){
         return [];
       }
-      completionRequestCloudHydrationPromise = Promise.resolve()
-        .then(() => window.HaetsalLiveOrderDocs.readOpenCompletionRequests())
-        .then(rows => mergeCompletionRequestsIntoLocalQueue(rows))
+      const session = orderRecoverySession();
+      if(!session) return [];
+      if(completionRequestCloudHydrationPromise?.session === session && completionRequestCloudHydrationPromise.automatic === automatic){
+        return completionRequestCloudHydrationPromise.task;
+      }
+      // Do not reinsert an old cloud row over an order settled while this read was outstanding.
+      const present = new Set(readCompletionRequestQueueLocal().map(item => item.completionEventId));
+      const task = Promise.resolve()
+        .then(() => session === orderRecoverySession() ? window.HaetsalLiveOrderDocs.readOpenCompletionRequests() : [])
+        .then(rows => {
+          if(session !== orderRecoverySession()) return [];
+          if(!automatic) return mergeCompletionRequestsIntoLocalQueue(rows);
+          const local = new Set(readCompletionRequestQueueLocal().map(item => item.completionEventId));
+          const fresh = rows.filter(row => !present.has(row.completionEventId) && !local.has(row.completionEventId));
+          return fresh.length ? mergeCompletionRequestsIntoLocalQueue(fresh) : [];
+        })
         .catch(error => {
           markFirestoreQuotaRetryBlocked(error);
           console.warn('completion request cloud hydration failed', error);
           return readCompletionRequestQueueLocal();
         })
         .finally(() => {
-          completionRequestCloudHydrationPromise = null;
+          if(completionRequestCloudHydrationPromise?.task === task) completionRequestCloudHydrationPromise = null;
         });
-      return completionRequestCloudHydrationPromise;
+      completionRequestCloudHydrationPromise = { session, automatic, task };
+      return task;
     }
 
     async function hydrateCompletionRequestForOrderFromCloud(order){
@@ -33386,6 +33372,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
       try{
         return await window.HaetsalLiveOrderDocs.verifyCompletion({
           ...request,
+          clientSessionId:String(state.clientSessionId || ''),
           actor:getCurrentActorLabel()
         });
       }catch(error){
@@ -33572,7 +33559,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
 
         if((verified && verified.needsCheck) || (result && (result.needsCheck || ['missing-live','missing-request','invalid-request','missing-delivery-record','invalid-delivery-record','cycle-mismatch','cancelled','invalid-status','invalid-data','event-live-mismatch','request-live-mismatch'].includes(resultStatus)))){
           const detail = String((verified && verified.status) || resultStatus || 'needs-check');
-          await saveOrderLifecycleAttemptSafely({
+          void saveOrderLifecycleAttemptSafely({
             orderId:activeRequest.orderId,
             action:'PRODUCTION_COMPLETE',
             expectedStage:'DONE',
@@ -33601,7 +33588,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
         if(!opts.silent) requestOrderLifecycleRender();
         return result || verified || { status:'pending' };
       }catch(error){
-        await saveOrderLifecycleAttemptSafely({
+        void saveOrderLifecycleAttemptSafely({
           orderId:activeRequest.orderId,
           action:'PRODUCTION_COMPLETE',
           expectedStage:'DONE',
@@ -33657,56 +33644,136 @@ body.mobile-tablet-device .pos-keyboard-btn{
       }
     }
 
+    async function withCompletionSlot(work){
+      if(completionRequestActive < ORDER_COMPLETION_REQUEST_CONCURRENCY) completionRequestActive++;
+      else await new Promise(resolve => completionRequestSlots.push(resolve));
+      try{
+        return await work();
+      }finally{
+        const next = completionRequestSlots.shift();
+        if(next) next();
+        else completionRequestActive--;
+      }
+    }
+
+    async function recoverCompletionRequest(request, session){
+      const id = request.completionEventId;
+      const api = window.HaetsalLiveOrderDocs;
+      const current = () => {
+        if(!session || session !== orderRecoverySession() || readRevivedOrderGuardMap()[request.orderId]) return false;
+        return readCompletionRequestQueueLocal().some(row => row.completionEventId === id
+          && row.completionOperationId === request.completionOperationId && row.status !== 'needs-check');
+      };
+      if(!current()) return { skipped:true };
+      const hold = (result, needsCheck=false) => {
+        if(!current()) return { skipped:true };
+        const status = needsCheck ? 'needs-check' : 'pending';
+        updateCompletionRequestQueueItem(id, { status, lastError:String(result?.status || 'unconfirmed') });
+        markCompletionRequestOnLocalOrder(request.orderId, status, needsCheck ? '상태 확인 필요' : '동기화 대기 중');
+        requestOrderLifecycleRender();
+        return { status, needsCheck };
+      };
+      // Verify the original event first. An unavailable read never authorizes another write.
+      const proof = await verifyCompletionRequestServerState({ ...request, recoverySession:session });
+      if(!current()) return { skipped:true };
+      if(proof?.confirmed) return applyConfirmedCompletionResult(request, proof, 'order-completed-server-verified');
+      if(!proof || proof.needsCheck || proof.status !== 'pending') return hold(proof, !!proof?.needsCheck);
+      if(proof.leaseUntilMs > Date.now()){
+        scheduleCompletionRequestAfterForeignLease(request, proof.leaseUntilMs);
+        return { status:'processing-by-other' };
+      }
+      if(!api.claimCompletionRequest || !api.completeOrder) return hold(null);
+      const attempt = { ...request, recoverySession:session, sawRequest:proof.sawRequest, clientSessionId:String(state.clientSessionId || ''),
+        attemptCount:request.attemptCount + 1, lastAttemptAt:new Date().toISOString() };
+      updateCompletionRequestQueueItem(id, { attemptCount:attempt.attemptCount, lastAttemptAt:attempt.lastAttemptAt });
+      try{
+        const claim = await api.claimCompletionRequest({ ...attempt, leaseDurationMs:ORDER_COMPLETION_PROCESSING_LEASE_MS });
+        if(!current()) return { skipped:true };
+        if(claim?.status === 'processing-by-other'){
+          scheduleCompletionRequestAfterForeignLease(request, claim.leaseUntilMs);
+          return claim;
+        }
+        let result = claim;
+        if(claim?.ok && claim.status === 'claimed'){
+          result = await api.completeOrder({ ...attempt, actor:getCurrentActorLabel(), currentAppVersion:ORDER_APP_VERSION });
+          if(!current()) return { skipped:true };
+          if(result?.ok && result.status === 'completed') return applyConfirmedCompletionResult(request, result, 'completion-recovered');
+        }
+        if(result?.needsCheck) return hold(result, true);
+        if(result?.status === 'processing-by-other'){
+          scheduleCompletionRequestAfterForeignLease(request, result.leaseUntilMs || Date.now() + ORDER_COMPLETION_PROCESSING_LEASE_MS);
+          return result;
+        }
+        const checked = await verifyCompletionRequestServerState(request);
+        if(!current()) return { skipped:true };
+        if(checked?.confirmed) return applyConfirmedCompletionResult(request, checked, 'completion-confirmed');
+        return hold(checked, !!checked?.needsCheck);
+      }catch(error){
+        if(markFirestoreQuotaRetryBlocked(error) || !current()) return { skipped:true };
+        if(isCompletionRetryableError(error)){
+          const checked = await verifyCompletionRequestServerState(request);
+          if(!current()) return { skipped:true };
+          if(checked?.confirmed) return applyConfirmedCompletionResult(request, checked, 'completion-confirmed');
+          return hold(checked, !!checked?.needsCheck);
+        }
+        return hold({ status:getCompletionErrorText(error) }, true);
+      }
+    }
+
     function processCompletionRequestQueueItem(item, options){
       const request = normalizeCompletionRequestQueueItem(item);
       if(!request) return Promise.resolve(null);
       const taskKey = getCompletionRequestTaskKey(request);
       const existingTask = completionRequestTaskByKey.get(taskKey);
       if(existingTask) return existingTask;
-
-      const runTask = () => processCompletionRequestQueueItemCore(request, options);
-      const task = completionRequestSerialTail.then(runTask, runTask);
-      completionRequestSerialTail = task.catch(() => null);
+      const session = options?.recoverySession || orderRecoverySession();
+      const task = Promise.resolve().then(() => withCompletionSlot(async() => {
+        if(!session || session !== orderRecoverySession()) return { status:'pending', skipped:true };
+        if(readRevivedOrderGuardMap()[request.orderId]) return { status:'needs-check', needsCheck:true };
+        if(options?.recoverySession) return recoverCompletionRequest(request, session);
+        const result = await processCompletionRequestQueueItemCore(request, options);
+        if(result?.status === 'pending' && !result.quotaExceeded) scheduleOrderRecovery();
+        return result;
+      }));
       completionRequestTaskByKey.set(taskKey, task);
-      task.then(
-        () => {
-          if(completionRequestTaskByKey.get(taskKey) === task) completionRequestTaskByKey.delete(taskKey);
-        },
-        () => {
-          if(completionRequestTaskByKey.get(taskKey) === task) completionRequestTaskByKey.delete(taskKey);
-        }
-      );
+      const release = () => {
+        if(completionRequestTaskByKey.get(taskKey) === task) completionRequestTaskByKey.delete(taskKey);
+      };
+      task.then(release, release);
       return task;
     }
 
-    function retryCompletionRequestQueue(){
-      if(isFirestoreQuotaRetryBlocked()) return Promise.resolve({ skipped:true, reason:'quota-exceeded' });
-      if(completionRequestRetryRunnerPromise) return completionRequestRetryRunnerPromise;
-      completionRequestRetryRunnerPromise = (async() => {
-        await hydrateCompletionRequestQueueFromCloud();
-        if(isFirestoreQuotaRetryBlocked()) return { skipped:true, reason:'quota-exceeded' };
-        const nowMs = Date.now();
-        const queue = readCompletionRequestQueueLocal()
-          .filter(item => item.status !== 'needs-check')
-          .filter(item => {
-            const lastAttemptMs = getTimestampMs(item.lastAttemptAt);
-            return !lastAttemptMs || nowMs - lastAttemptMs >= ORDER_COMPLETION_REQUEST_RETRY_MIN_DELAY_MS;
-          })
-          .slice(0, ORDER_COMPLETION_REQUEST_RETRY_BATCH_LIMIT);
-        for(const item of queue){
-          if(isFirestoreQuotaRetryBlocked()) break;
-          try{
-            await processCompletionRequestQueueItem(item, { silent:true });
-          }catch(error){
-            markFirestoreQuotaRetryBlocked(error);
-            console.warn('completion request retry failed', error);
-          }
-        }
-        return isFirestoreQuotaRetryBlocked() ? { skipped:true, reason:'quota-exceeded' } : { completed:true };
-      })().finally(() => {
-        completionRequestRetryRunnerPromise = null;
+    function retryCompletionRequestQueue(options){
+      const session = orderRecoverySession();
+      if(!session) return Promise.resolve({ skipped:true });
+      if(completionRequestRetryRunnerPromise?.session === session) return completionRequestRetryRunnerPromise.task;
+      const seen = new Set();
+      const drain = () => {
+        const queue = readCompletionRequestQueueLocal().filter(item => {
+          const key = getCompletionRequestTaskKey(item);
+          if(item.status === 'needs-check' || seen.has(key) || completionRequestTaskByKey.has(key)) return false;
+          if(completionRequestLeaseRetryTimers.get(item.completionEventId)?.dueAt > Date.now()) return false;
+          seen.add(key);
+          return true;
+        });
+        return drainOrderRecoveryBatch(queue, session, item => processCompletionRequestQueueItem(item, { recoverySession:session }));
+      };
+      // Local receipts can progress even while the optional cloud queue is still loading.
+      const hydrate = !options?.localOnly && (session !== lastCompletionHydrationSession || Date.now() - lastCompletionHydrationAt >= 60000);
+      if(hydrate){
+        lastCompletionHydrationSession = session;
+        lastCompletionHydrationAt = Date.now();
+      }
+      const cloud = hydrate ? hydrateCompletionRequestQueueFromCloud(true) : null;
+      const task = drain().then(() => {
+        if(cloud) cloud.then(() => {
+          if(session === orderRecoverySession()) return drain();
+        }).catch(error => console.warn('completion queue recovery failed', error));
+      }).finally(() => {
+        if(completionRequestRetryRunnerPromise?.task === task) completionRequestRetryRunnerPromise = null;
       });
-      return completionRequestRetryRunnerPromise;
+      completionRequestRetryRunnerPromise = { session, task };
+      return task;
     }
 
     function getCompletedFollowupFailureRecord(error, fallbackCode){
@@ -34266,6 +34333,27 @@ body.mobile-tablet-device .pos-keyboard-btn{
     }
 
     async function processOrderStageTransitionQueueItem(item, options){
+      const session = options?.session;
+      if(!session || session !== orderRecoverySession()) return;
+      const key = getOrderStageTransitionQueueKey(item);
+      const queued = readOrderStageTransitionQueueLocal().find(row => getOrderStageTransitionQueueKey(row) === key);
+      if(!queued || queued.status === 'needs-check') return;
+      if(isProductionCompletionInteractionBusy(queued.orderId)){
+        // Wait for the original result. Re-read the queue on release, never replay a snapshot.
+        if(!stageRecoveryWaiters.has(queued.orderId)){
+          stageRecoveryWaiters.set(queued.orderId, () => processOrderStageTransitionQueueItem(queued, options));
+        }
+        return;
+      }
+      if(!beginProductionCompletionInteraction(queued.orderId)) return;
+      try{
+        return await runOrderStageTransitionRetry(queued, options);
+      }finally{
+        endProductionCompletionInteraction(queued.orderId);
+      }
+    }
+
+    async function runOrderStageTransitionRetry(item, options){
       const request = normalizeOrderStageTransitionQueueItem(item);
       if(!request) return null;
       const opts = options || {};
@@ -34285,6 +34373,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
       try{
         const result = await window.HaetsalLiveOrderDocs.updateStage({
           orderId:activeRequest.orderId,
+          recoverySession:opts.session,
           targetStage:activeRequest.targetStage,
           expectedStage:activeRequest.expectedStage,
           baseStageRevision:activeRequest.stageRevision,
@@ -34293,6 +34382,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
           actor:getCurrentActorLabel(),
           order:requestOrder
         });
+        if(opts.session !== orderRecoverySession()) return { status:'pending' };
         const resultStatus = String((result && result.status) || '');
         if(result && result.order){
           applyOrderStageTransactionToState(result.order, resultStatus || 'order-stage-retry', requestOrder);
@@ -34304,7 +34394,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
           return result;
         }
         const resultError = createOrderSubmissionError(resultStatus || 'order-stage-retry-not-confirmed', resultStatus || 'order-stage-retry-not-confirmed');
-        await saveOrderLifecycleAttemptSafely({
+        void saveOrderLifecycleAttemptSafely({
           ...activeRequest,
           resultStatus:resultStatus || 'NOT_CONFIRMED'
         }, resultError);
@@ -34315,12 +34405,13 @@ body.mobile-tablet-device .pos-keyboard-btn{
         if(!opts.silent) requestOrderLifecycleRender();
         return result || { status:'pending' };
       }catch(error){
-        await saveOrderLifecycleAttemptSafely({
+        if(opts.session !== orderRecoverySession()) return { status:'pending' };
+        void saveOrderLifecycleAttemptSafely({
           ...activeRequest,
           resultStatus:'FAILED'
         }, error);
         enqueueOrderStageTransitionRequest(activeRequest, {
-          status:'pending',
+          status:isCompletionRetryableError(error) || isFirestoreQuotaExceededError(error) ? 'pending' : 'needs-check',
           lastError:String((error && (error.code || error.message)) || error || '')
         });
         if(!opts.silent) requestOrderLifecycleRender();
@@ -34328,18 +34419,58 @@ body.mobile-tablet-device .pos-keyboard-btn{
       }
     }
 
-    function retryOrderStageTransitionQueue(){
-      if(orderStageTransitionRetryRunnerPromise) return orderStageTransitionRetryRunnerPromise;
-      orderStageTransitionRetryRunnerPromise = (async() => {
-        const queue = readOrderStageTransitionQueueLocal().filter(item => item.status !== 'needs-check');
-        for(const item of queue){
-          await processOrderStageTransitionQueueItem(item, { silent:true });
+    function orderRecoverySession(){
+      const guard = window.HaetsalRuntimeGuard;
+      const policy = guard?.getRuntimePolicy?.();
+      if(isFirestoreQuotaRetryBlocked() || (typeof navigator !== 'undefined' && navigator.onLine === false)
+        || !policy?.checked || !policy.exists || !policy.writeEnabled || guard.isStopped()
+        || !guard.canWrite('order-recovery')) return '';
+      return window.HaetsalLiveOrderDocs?.getOperatorSessionKey?.() || '';
+    }
+
+    // A single delayed local sweep covers a transport failure with no browser online event.
+    // Recovery failures do not schedule another sweep.
+    function scheduleOrderRecovery(){
+      if(orderRecoveryTimer || isFirestoreQuotaRetryBlocked()) return;
+      orderRecoveryTimer = window.setTimeout(() => {
+        orderRecoveryTimer = null;
+        resumeOrderRecovery(true);
+      }, 5000);
+    }
+
+    function resumeOrderRecovery(localOnly=false){
+      if(!orderRecoverySession()) return;
+      retryCompletionRequestQueue({ localOnly }).catch(error => console.warn('completion recovery failed', error));
+      retryOrderStageTransitionQueue().catch(error => console.warn('stage recovery failed', error));
+    }
+
+    async function drainOrderRecoveryBatch(queue, session, processItem){
+      let next = 0;
+      async function worker(){
+        while(next < queue.length && session === orderRecoverySession()){
+          const item = queue[next++];
+          try{
+            await processItem(item);
+          }catch(error){
+            markFirestoreQuotaRetryBlocked(error);
+            console.warn('order recovery failed', error);
+          }
         }
-        return { completed:true };
-      })().finally(() => {
-        orderStageTransitionRetryRunnerPromise = null;
-      });
-      return orderStageTransitionRetryRunnerPromise;
+      }
+      await Promise.all(Array.from({ length:Math.min(ORDER_COMPLETION_REQUEST_RETRY_BATCH_LIMIT, queue.length) }, worker));
+    }
+
+    function retryOrderStageTransitionQueue(){
+      const session = orderRecoverySession();
+      if(!session) return Promise.resolve({ skipped:true });
+      if(orderStageTransitionRetryRunnerPromise?.session === session) return orderStageTransitionRetryRunnerPromise.task;
+      const queue = readOrderStageTransitionQueueLocal().filter(item => item.status !== 'needs-check');
+      const task = drainOrderRecoveryBatch(queue, session, item => processOrderStageTransitionQueueItem(item, { silent:true, session }))
+        .finally(() => {
+          if(orderStageTransitionRetryRunnerPromise?.task === task) orderStageTransitionRetryRunnerPromise = null;
+        });
+      orderStageTransitionRetryRunnerPromise = { session, task };
+      return task;
     }
 
     function isProductionCompletionInteractionBusy(orderId){
@@ -34365,6 +34496,11 @@ body.mobile-tablet-device .pos-keyboard-btn{
     function endProductionCompletionInteraction(orderId){
       const id = String(orderId || '').trim();
       if(!id || !productionCompletionInteractionBusyOrderIds.delete(id)) return false;
+      const resume = stageRecoveryWaiters.get(id);
+      if(resume){
+        stageRecoveryWaiters.delete(id);
+        Promise.resolve().then(resume).catch(error => console.warn('deferred stage check failed', error));
+      }
       observeTabletRuntime('observeCompletion', {
         action:'completion-busy',
         phase:'busy-clear',
@@ -34468,7 +34604,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
           return;
         }
         const resultError = createOrderSubmissionError(resultStatus || 'order-stage-not-confirmed', resultStatus || '주문 단계 변경 결과가 확정되지 않았습니다.');
-        await saveOrderLifecycleAttemptSafely({
+        void saveOrderLifecycleAttemptSafely({
           ...lifecycleBase,
           resultStatus:resultStatus || 'NOT_CONFIRMED'
         }, resultError);
@@ -34479,6 +34615,8 @@ body.mobile-tablet-device .pos-keyboard-btn{
           showMessage('주문 상태 확인 필요: 서버의 최신 주문 상태를 확인해주세요.');
           return;
         }
+        enqueueOrderStageTransitionRequest(lifecycleBase, { status:'pending', lastError:resultStatus || '' });
+        scheduleOrderRecovery();
         showMessage(`${actionLabel || '단계 변경'} 처리를 완료하지 못했습니다. 주문 상태를 확인해주세요.`);
       }catch(error){
         if(diagnosticAction){
@@ -34491,14 +34629,15 @@ body.mobile-tablet-device .pos-keyboard-btn{
           });
         }
         console.error('order stage transaction failed', error);
-        await saveOrderLifecycleAttemptSafely({
+        void saveOrderLifecycleAttemptSafely({
           ...lifecycleBase,
           resultStatus:'FAILED'
         }, error);
         enqueueOrderStageTransitionRequest(lifecycleBase, {
-          status:'pending',
+          status:isCompletionRetryableError(error) || isFirestoreQuotaExceededError(error) ? 'pending' : 'needs-check',
           lastError:String((error && (error.code || error.message)) || error || '')
         });
+        if(isCompletionRetryableError(error)) scheduleOrderRecovery();
         showMessage(`${actionLabel || '단계 변경'} 처리 중 오류가 발생했습니다. 네트워크 상태를 확인해주세요.`);
       }finally{
         if(trackProductionCompletionBusy) endProductionCompletionInteraction(order.id);
@@ -34521,7 +34660,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
     }
 
     function handleDeliveryStartOrder(orderId){
-      return handleOrderStageTransition(orderId, 'DELIVERING', '', '배달중');
+      return handleOrderStageTransition(orderId, 'DELIVERING', '', '배달중', { immediateProductionCompletionFeedback:true });
     }
 
     function handleDeliveryCompleteOrder(orderId){
@@ -49175,6 +49314,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       syncCarryoverOrderScope,
       retryCompletionRequests:retryCompletionRequestQueue,
       retryStageTransitions:retryOrderStageTransitionQueue,
+      resumeOrderRecovery,
       openDashboard: function(role, initialTab){
         const sessionRole = window.HaetsalOperatorSession && window.HaetsalOperatorSession.isActive()
           ? window.HaetsalOperatorSession.getRole()
@@ -54313,6 +54453,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       }
       connectionState = 'ready';
       connectionError = '';
+      window.OrderModule?.resumeOrderRecovery?.();
       resumeCancelledFollowupsAfterVerification();
       const health = window.HaetsalRealtimeScope && window.HaetsalRealtimeScope.getRecoveryState ? window.HaetsalRealtimeScope.getRecoveryState() : null;
       if(health && health.healthy && !health.unauthenticated && !isOriginalOrderSaveUnknown()){ connectionAttempt = 0; connectionRecoveryEpochs = 0; connectionAuthRefreshGeneration = -1; }
@@ -56790,8 +56931,13 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
     return runTransaction(db, async(transaction) => {
       const requestRef = getCompletionRequestRef(completionEventId);
       const requestSnap = await transaction.get(requestRef);
-      if(!requestSnap.exists()) return { ok:false, status:'missing-request' };
-      const requestData = getPayloadData(requestSnap.data());
+      if(req.recoverySession && req.recoverySession !== getCancelledFollowupSessionKey()) return { status:'session-changed' };
+      if(!requestSnap.exists() && (!req.recoverySession || req.sawRequest)) return { ok:false, status:'missing-request', needsCheck:true };
+      const requestData = requestSnap.exists() ? getPayloadData(requestSnap.data()) : req;
+      if(req.recoverySession && requestSnap.exists() && (String(requestData?.completionOperationId || '') !== String(req.completionOperationId || '')
+        || !['PROCESSING','PENDING','COMPLETED'].includes(String(requestData?.status || '')))){
+        return { status:'request-conflict', needsCheck:true };
+      }
       if(!isMatchingCompletionRequestData(requestData, orderId, productionCycle, completionEventId, '')){
         return { ok:false, status:'invalid-request', needsCheck:true };
       }
@@ -56803,6 +56949,17 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       const currentLeaseUntilMs = Number(requestData.processingLeaseUntilMs || 0);
       if(currentOwner && currentOwner !== ownerSessionId && currentLeaseUntilMs > nowMs){
         return { ok:false, status:'processing-by-other', orderId, productionCycle, completionEventId, leaseUntilMs:currentLeaseUntilMs };
+      }
+      if(req.recoverySession){
+        const liveSnap = await transaction.get(getLiveOrderRef(orderId));
+        const live = liveSnap.exists() && getOfficialLiveOrderFromData(liveSnap.data());
+        if(req.recoverySession !== getCancelledFollowupSessionKey()) return { status:'session-changed' };
+        if(live && isLiveOrderClosedStatus(normalizeLiveOrderStatus(live.status, live.deliveryType))) return { status:'live-changed' };
+        if(!live || live.id !== orderId || normalizeLifecycleCycle(live.productionCycle) !== productionCycle
+          || normalizeLifecycleRevision(live.statusRevision) !== normalizeLifecycleRevision(req.baseStatusRevision)
+          || isLiveOrderCompletionBlocked(live, getPayloadData(liveSnap.data()))){
+          return { status:'live-changed', needsCheck:true };
+        }
       }
       const now = new Date(nowMs).toISOString();
       const leaseUntilMs = nowMs + leaseDurationMs;
@@ -57008,7 +57165,13 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
     if(liveCycle !== productionCycle){
       return { ok:false, status:'cycle-mismatch', needsCheck:true, confirmed:false, orderId, productionCycle, liveCycle, completionEventId, order:liveOrder };
     }
-    return { ok:false, status:'pending', needsCheck:false, confirmed:false, orderId, productionCycle, completionEventId, order:liveOrder };
+    if(req.recoverySession && requestSnap.exists() && (!requestMatchesCurrent || String(requestData.status || '').toUpperCase() === 'NEEDS_CHECK'
+      || String(requestData.completionOperationId || '') !== String(req.completionOperationId || ''))){
+      return { status:'request-conflict', needsCheck:true, confirmed:false };
+    }
+    const foreignOwner = requestData?.processingOwnerSessionId && requestData.processingOwnerSessionId !== req.clientSessionId;
+    return { ok:false, status:'pending', needsCheck:false, confirmed:false, orderId, productionCycle, completionEventId, order:liveOrder,
+      sawRequest:requestSnap.exists(), leaseUntilMs:foreignOwner ? Number(requestData.processingLeaseUntilMs || 0) : 0 };
   }
 
   function copyExistingFields(source, keys){
@@ -57178,6 +57341,14 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       const processingLeaseUntilMs = Number(requestData && requestData.processingLeaseUntilMs || 0);
       if(processingOwnerSessionId && processingOwnerSessionId !== String(req.clientSessionId || '') && processingLeaseUntilMs > Date.now()){
         return { ok:false, status:'processing-by-other', orderId:requestedOrderId, productionCycle:liveCycle, completionEventId:requestedEventId, order:liveOrder };
+      }
+      if(req.recoverySession){
+        if(req.recoverySession !== getCancelledFollowupSessionKey()) return { status:'session-changed' };
+        if(liveOrder.id !== requestedOrderId || !requestMatchesCurrent || requestStatus !== 'PROCESSING' || processingOwnerSessionId !== String(req.clientSessionId || '')
+          || String(requestData.completionOperationId || '') !== String(req.completionOperationId || '')
+          || normalizeLifecycleRevision(liveOrder.statusRevision || liveData.statusRevision) !== normalizeLifecycleRevision(req.baseStatusRevision)){
+          return { status:'recheck-required' };
+        }
       }
       if(liveCycle !== requestedCycle){
         return { ok:false, status:'cycle-mismatch', needsCheck:true, orderId:requestedOrderId, requestedCycle, liveCycle, order:liveOrder };
@@ -57533,6 +57704,8 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
     return runTransaction(db, async(transaction) => {
       const liveRef = getLiveOrderRef(orderId);
       const liveSnap = await transaction.get(liveRef);
+      if(req.recoverySession && req.recoverySession !== getCancelledFollowupSessionKey()) return { status:'pending' };
+      if(req.recoverySession && !liveSnap.exists()) return { status:'missing-live', needsCheck:true };
       const requestOrder = req.order && typeof req.order === 'object' ? { ...req.order, id:orderId } : null;
       const liveData = liveSnap.exists() ? getPayloadData(liveSnap.data()) : {};
       const liveOrder = liveSnap.exists() ? getOfficialLiveOrderFromData(liveSnap.data()) : requestOrder;
@@ -57649,6 +57822,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
           updatedAt:now
         });
       }
+      if(req.recoverySession && req.recoverySession !== getCancelledFollowupSessionKey()) return { status:'pending' };
       transaction.set(liveRef, buildPayloadWithServerOrderTimes(livePayload, 'updated'), { merge:true });
       if(deliveryRecordRef && createdDeliveryRecord) transaction.set(deliveryRecordRef, buildPayload(createdDeliveryRecord));
       return { ok:true, status:'stage-updated', orderId, targetStage, stageRevision:nextStageRevision, order:nextOrder, deliveryRecord:createdDeliveryRecord };
@@ -57761,7 +57935,10 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
     const sessionKey = getCancelledFollowupSessionKey();
     if(!sessionKey || !window.HaetsalDeliveryRecords || !window.OrderModule || !window.OrderModule.retryCancelledFollowups) return;
     window.setTimeout(() => {
-      if(sessionKey === getCancelledFollowupSessionKey()) window.OrderModule.retryCancelledFollowups();
+      if(sessionKey === getCancelledFollowupSessionKey()){
+        window.OrderModule.retryCancelledFollowups();
+        window.OrderModule.resumeOrderRecovery?.();
+      }
     }, 0);
   }
 
@@ -58159,6 +58336,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
   };
 
   window.HaetsalLiveOrderDocs = {
+    getOperatorSessionKey:getCancelledFollowupSessionKey,
     saveOrder: saveLiveOrderDocument,
     saveSubmissionAttempt: saveOrderSubmissionAttemptDocument,
     saveLifecycleAttempt: saveOrderLifecycleAttemptDocument,
@@ -65883,6 +66061,10 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       });
       clearScopedRealtimeRetryState(key);
       if(!entry.guardUnverified) window.HaetsalConnection.scopeHealthy(key, recovered);
+      if(key === 'live-order-query' && recovered && entry.lastOrderRecovery !== entry.statusSince){
+        entry.lastOrderRecovery = entry.statusSince;
+        window.OrderModule?.resumeOrderRecovery?.(true);
+      }
       // A clean server response is also a wake signal when the browser missed 'online'.
       // Resume only parked listeners. sync() recalculates the active role and wanted IDs.
       if(!isScopedRealtimeRecoveryAllowed() || (typeof document !== 'undefined' && document.hidden)) return true;
