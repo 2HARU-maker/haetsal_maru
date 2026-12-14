@@ -124,6 +124,101 @@ async function policyOwnershipCases(){
 }
 
 
+async function policyReconnectCases(){
+  const start=source.indexOf('  async function loadRuntimePolicyOnce(options){');
+  const end=source.indexOf('  // Readiness stays pending',start);
+  assert(start>0&&end>start);
+  const rows=[];
+  function scenario(phase='saving'){
+    const h=setup(null,{writePhase:phase}),ctx=h.context,slots=[],applied=[];
+    const notice=()=>vm.runInContext('connectionNotice.hidden',ctx);
+    const answer=(i,fromCache=false,hasPendingWrites=false,blocked=false)=>slots[i].next({
+      metadata:{fromCache,hasPendingWrites},exists:()=>true,data:()=>({data:{blocked}})
+    });
+    Object.assign(ctx,{runtimePolicyRef:{},navigator:{onLine:true},markFirestoreQuotaExceeded:()=>false,
+      clearFirestoreQuotaExceeded(){},onSnapshot:(ref,opts,next,fail)=>{
+        assert.equal(ref,ctx.runtimePolicyRef);assert.equal(opts.includeMetadataChanges,true);
+        assert(!slots.some(s=>s.active),'parallel policy reads');
+        const slot={next,fail,active:true};slots.push(slot);
+        return()=>{assert(slot.active);slot.active=false;};
+      }});
+    ctx.window.HaetsalRuntimeGuard.applyRuntimePolicy=data=>{applied.push(data.blocked);return{...data,checked:true};};
+    vm.runInContext(source.slice(start,end),ctx);
+    return Object.assign(h,{slots,answer,notice,applied});
+  }
+  {
+    const h=scenario(),first=h.api.reconnect();await flush();
+    assert.equal(h.api.getState().run.stage,'policy');
+    assert(h.notice());assert(h.button().hidden);assert.equal(h.text(),'');
+    h.answer(0,true);h.answer(0,false,true);await h.advance(4999);
+    assert.equal(h.calls.policyReady,undefined);assert.equal(h.slots.length,1);
+    await h.advance(1);assert.equal(await first,false);
+    assert.equal(h.slots[0].active,false);assert.equal(h.calls.connectionErrors,undefined);
+    await h.advance(1250);assert.equal(h.slots.length,2);
+    h.answer(0,false,false,true);await flush();assert.equal(h.applied.length,0);
+    h.answer(1);await flush();assert.deepEqual(h.applied,[false]);
+    assert.equal(h.api.getState().state,'ready');assert(h.notice());assert(h.button().hidden);
+    assert.equal(h.calls.backup,undefined);assert.equal(h.calls['save-result'],1);
+    assert(!h.slots.some(s=>s.active));
+    rows.push({name:'hung policy closes, retries once on success, ignores stale/cache/pending, no false save warning or backup',status:'PASS_CODE_MODEL'});
+  }
+  {
+    const h=scenario('unknown'),first=h.api.reconnect();await flush();
+    assert(!h.notice());assert(h.button().hidden);assert.match(h.text(),/미확정/);
+    assert.doesNotMatch(h.text(),/실행 정책/);
+    h.context.navigator.onLine=false;h.events.offline();await flush();assert.equal(await first,false);
+    assert(!h.slots[0].active);assert.match(h.text(),/오프라인/);assert(h.button().hidden);
+    await h.advance(80000);assert.equal(h.slots.length,1);
+    h.context.navigator.onLine=true;h.events.online();await flush();assert.equal(h.slots.length,2);
+    h.answer(1);await flush();assert(!h.notice());assert.match(h.text(),/미확정/);
+    assert(!h.button().hidden);assert.equal(h.calls.backup,undefined);
+    h.context.window.HaetsalCloudStore.getSyncStatus=()=>({phase:'synced'});
+    h.context.notifyOrderStatus();assert(h.notice());assert(h.button().hidden);
+    rows.push({name:'offline closes the read without spinning, online resumes once, genuine unknown receipt stays visible until resolved',status:'PASS_CODE_MODEL'});
+  }
+  {
+    const h=scenario(),ctx=h.context,first=h.api.reconnect();await flush();
+    const allowedAt=ctx.Date.now()+30000;
+    let clears=0;
+    ctx.clearFirestoreQuotaExceeded=()=>{clears++;};
+    ctx.window.HaetsalFirestoreQuotaGuard={
+      isBlocked:()=>true, recoveryProbeAfter:()=>allowedAt, canAttemptRecoveryProbe:()=>ctx.Date.now()>=allowedAt
+    };
+    h.answer(0);assert.equal(await first,false);assert.equal(clears,0);
+    assert(h.button().hidden);assert.equal(h.applied.length,0);
+    await h.advance(30000);assert(!h.button().hidden);assert.equal(h.slots.length,1);
+    rows.push({name:'quota stop arriving during policy read cannot be cleared by that read or start an automatic probe',status:'PASS_CODE_MODEL'});
+  }
+  for(const type of ['denied','blocked','stopped','quota','account']){
+    const h=scenario(),first=h.api.reconnect();await flush();
+    if(type==='denied')h.slots[0].fail({code:'permission-denied'});
+    if(type==='blocked')h.answer(0,false,false,true);
+    if(type==='stopped'){
+      h.context.window.HaetsalRuntimeGuard.isStopped=()=>true;
+      h.events['haetsal:runtime-stopped']();
+    }
+    if(type==='quota'){
+      h.context.markFirestoreQuotaExceeded=()=>{h.context.window.HaetsalFirestoreQuotaGuard.isBlocked=()=>true;return true;};
+      h.slots[0].fail({code:'resource-exhausted'});
+    }
+    if(type==='account'){h.context.operatorAuthGeneration++;h.answer(0);}
+    await flush();assert.equal(await first,false);
+    assert(!h.slots[0].active);h.answer(0);await flush();
+    assert.deepEqual(h.applied,type==='blocked'?[true]:[]);
+    assert.equal(h.calls.restore,undefined);assert.equal(h.calls.backup,undefined);
+    if(type!=='account'){await h.advance(120000);assert.equal(h.slots.length,1);}
+    rows.push({name:'policy confirmation fails closed and detaches on '+type,status:'PASS_CODE_MODEL'});
+  }
+  {
+    const h=scenario();h.api.reconnect();await h.advance(180000);
+    assert.equal(h.slots.length,6);assert(!h.slots.some(x=>x.active));assert(!h.button().hidden);
+    const last=h.api.reconnect();await flush();assert.equal(h.slots.length,7);assert(h.button().hidden);
+    h.answer(6);assert(await last);assert(h.notice());assert.equal(h.calls.backup,undefined);
+    rows.push({name:'bounded retries release the button, manual retry uses a fresh server read',status:'PASS_CODE_MODEL'});
+  }
+  return rows;
+}
+
 function scopeCases(){
   const rows=[];
   const extract=(a,b)=>{const start=source.indexOf('    function '+a+'('),end=source.indexOf('    function '+b+'(',start);assert(start>0&&end>start);return source.slice(start,end);};
@@ -172,7 +267,7 @@ process.once('beforeExit',()=>{if(!regressionSettled){console.error('Connection 
     assert.equal(h.api.getState().error,'connection/wait-timeout');
     assert(h.text().includes('전체 연결 대기 기준(15초)'));
     assert(h.text().includes('마지막 확인 단계는 '));
-    const second=h.api.reconnect();await flush();assert.equal(h.calls[phase],phase==='snapshot'?2:1,'pending login/write must stay shared; list confirmation belongs to the new attempt');
+    const second=h.api.reconnect();await flush();assert.equal(h.calls[phase],['snapshot','policy'].includes(phase)?2:1,'a fresh attempt owns each server read but must not repeat login or original writes');
     const value=phase==='login'||phase==='auth-state'?h.context.auth.currentUser:phase==='policy'?{checked:true,blocked:false}:phase==='snapshot'?{required:true,ready:true}:phase==='permission'||phase==='permission-recheck'?{admin:true,manager:true}:undefined;
     h.release(value);assert.equal(await second,true);assert.equal(h.api.getState().run.id,2);assert.equal(h.api.getState().state,'ready');
     assert.equal(h.calls.backup,phase==='save-result'?undefined:1,'late attempt issued an extra backup');
@@ -264,6 +359,7 @@ process.once('beforeExit',()=>{if(!regressionSettled){console.error('Connection 
   }
   rows.push(...scopeCases());
   rows.push(...await policyOwnershipCases());
+  rows.push(...await policyReconnectCases());
   rows.push(...await confirmationCases());
   rows.push(...await lateConfirmationCases());
   rows.push(...await receiptOrderCases());
