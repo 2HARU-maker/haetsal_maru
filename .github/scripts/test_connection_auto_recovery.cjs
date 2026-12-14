@@ -95,6 +95,90 @@ process.once('beforeExit',()=>{if(!regressionSettled){console.error('Auto recove
   {
     const h=scopeHarness({cached:true}),e=h.subs.get('live-order-query');h.context.markScopedRealtimeSubscriptionHealthy(e.key,e,{metadata:{fromCache:false,hasPendingWrites:true}});await h.advance(60000);assert.equal(h.metrics.starts,1);assert.equal(h.reads(),0);rows.push('pending writes do not arm cache recovery');
   }
+  for(const pending of [false,true]){
+    const h=scopeHarness(),key='live-order-query',entry=h.subs.get(key);
+    await h.advance(0);
+    const initial=h.reads();
+    const receive=(fromCache,hasPendingWrites)=>h.context.markScopedRealtimeSubscriptionHealthy(key,entry,{metadata:{fromCache,hasPendingWrites}});
+    receive(true,pending);
+    await h.advance(1000);
+    receive(true,true);
+    await h.advance(1999);
+    assert.equal(h.reads(),initial);
+    await h.advance(1);
+    assert.equal(h.reads(),initial+1);
+    assert.equal(h.subs.get(key),entry);
+    assert.equal(h.metrics.stops,0);
+    assert.equal(entry.status,'cached','one-shot proof is not a live listener event');
+    assert(h.api.getState().scopes.some(([k])=>k===key));
+    receive(false,false);
+    assert.equal(h.api.getState().scopes.length,0);
+    await h.advance(1000);
+    receive(true,false);
+    await h.advance(4000);
+    assert.equal(h.reads(),initial+1,'flapping cannot repeatedly trigger early reads');
+    receive(false,false);
+    await h.advance(60000);
+    assert.equal(h.reads(),initial+1);
+    assert.equal(h.metrics.starts,1);
+    assert.equal(h.calls.backup,undefined);
+    rows.push('active cache loss retains its deadline across pending changes and keeps the listener, initial pending='+pending);
+  }
+  {
+    const h=scopeHarness(),key='live-order-query',entry=h.subs.get(key);
+    await h.advance(0);
+    const initial=h.reads();
+    h.context.markScopedRealtimeSubscriptionHealthy(key,entry,{metadata:{fromCache:true,hasPendingWrites:true}});
+    await h.advance(14999);
+    assert.equal(h.reads(),initial+1);
+    assert.equal(h.metrics.stops,0);
+    await h.advance(1);
+    assert.equal(h.metrics.starts,2);
+    assert.equal(h.metrics.stops,1);
+    assert.equal(h.subs.get(key).status,'healthy');
+    assert.equal(h.calls.backup,undefined);
+    rows.push('early proof leaves the original 15s stalled-listener recovery intact');
+  }
+  for(const signal of ['brief','pending-only','released','online','offline','blocked','hidden']){
+    const h=scopeHarness(),key='live-order-query',entry=h.subs.get(key);
+    await h.advance(0);
+    const initial=h.reads();
+    h.context.markScopedRealtimeSubscriptionHealthy(key,entry,{metadata:{fromCache:signal!=='pending-only',hasPendingWrites:true}});
+    await h.advance(700);
+    if(signal==='brief')h.context.markScopedRealtimeSubscriptionHealthy(key,entry,{metadata:{fromCache:false,hasPendingWrites:false}});
+    if(signal==='released')h.context.stopScopedRealtimeSubscription(key);
+    if(signal==='online'){h.events.offline();h.events.online();await flush();assert.equal(h.reads(),initial+1);}
+    if(signal==='offline')h.setOnline(false);
+    if(signal==='blocked')h.setBlocked(true);
+    if(signal==='hidden')h.context.document.hidden=true;
+    await h.advance(4000);
+    assert.equal(h.reads(),initial+Number(signal==='online'));
+    assert.equal(h.metrics.stops,Number(signal==='released'));
+    rows.push('active cache check respects '+signal);
+  }
+  for(const condition of ['resume','blocked','wrong-screen','permission-denied','offline','backoff','quota','exhausted']){
+    const h=scopeHarness(),ctx=h.context,key='live-order-query',other='cloud-doc-shared';
+    await h.advance(0);
+    ctx.startScopedRealtimeSubscription(other,other,()=>()=>{});
+    const aux=h.subs.get(other);
+    const signal=(fromCache,hasPendingWrites)=>ctx.markScopedRealtimeSubscriptionHealthy(other,aux,{metadata:{fromCache,hasPendingWrites}});
+    h.setOnline(condition==='backoff');
+    const code=condition==='permission-denied'?'permission-denied':condition==='quota'?'resource-exhausted':'unavailable';
+    ctx.markScopedRealtimeSubscriptionFailed(key,{code},h.subs.get(key));
+    if(condition==='exhausted')Object.assign(h.retries.get(key),{waiting:false,exhausted:true,recoveryEpochs:2});
+    h.setOnline(condition!=='offline');
+    if(condition==='wrong-screen')ctx.getRealtimeScopeState=()=>({operatorDashboard:false});
+    if(condition==='blocked')h.setBlocked(true);
+    signal(true,false);signal(false,true);
+    assert.equal(h.subs.has(key),false);
+    signal(false,false);signal(false,false);
+    await h.advance(0);
+    assert.equal(h.subs.has(key),condition==='resume');
+    assert.equal(h.metrics.starts,1+Number(condition==='resume'));
+    assert.equal(h.metrics.stops,1);
+    assert.equal(h.calls.backup,undefined);
+    rows.push('fresh auxiliary event after missing online event: '+condition);
+  }
   {
     const h=scopeHarness({cached:true});h.retries.set('live-order-query',{attempt:6,ready:false,exhausted:false});await h.advance(15000);assert.equal(h.retries.get('live-order-query').exhausted,true);assert.equal(h.metrics.starts,1);h.events.offline();h.events.online();await h.advance(1300);await h.advance(0);assert.equal(h.metrics.starts,2);assert.equal(h.subs.get('live-order-query').status,'healthy');rows.push('silent-cache exhaustion remains bounded and a genuine signal grants one replacement');
   }

@@ -11526,8 +11526,8 @@ window.HaetsalFullscreen = (function(){
 </script>
 <script>
 window.HaetsalRuntimeGuard = (function(){
-  const APP_BUILD_NUMBER = 202612110021;
-  const APP_BUILD_LABEL = '20261211_0021';
+  const APP_BUILD_NUMBER = 202612150022;
+  const APP_BUILD_LABEL = '20261215_0022';
   const WRITE_SCHEMA_VERSION = 5;
   const IDLE_LIMIT_MS = 3 * 60 * 60 * 1000;
   const ACTIVITY_KEY = 'haetsalmaru_last_activity_at_v1';
@@ -13235,6 +13235,7 @@ window.HaetsalSharedStore = (function(){
       mark:markFirestoreQuotaRetryBlocked,
       clear:clearFirestoreQuotaRetryBlocked,
       isBlocked:isFirestoreQuotaRetryBlocked,
+      recoveryProbeAfter:() => firestoreQuotaRetryProbeAfter,
       canAttemptRecoveryProbe:canAttemptFirestoreQuotaRecoveryProbe,
       claimRecoveryProbe:claimFirestoreQuotaRecoveryProbe
     };
@@ -54033,13 +54034,15 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
   let connectionRecoveryReason = '';
   // Match the existing 15s server-read wait; expiry never cancels an SDK operation.
   const CONNECTION_WAIT_TIMEOUT_MS = 15000;
+  let quotaNoticeTimer = null;
   const connectionPendingSteps = new Map();
   let connectionRun = null;
   let connectionRunSequence = 0;
   const connectionNotice = document.createElement('div');
   connectionNotice.className = 'help-note';
   // Connection changes must not move a control between pointer down and up.
-  connectionNotice.style.cssText = 'position:fixed;bottom:0;left:0;right:0;z-index:1000;padding:8px;background:#fff;border-top:1px solid #ddd';
+  connectionNotice.hidden = true;
+  connectionNotice.style.cssText = 'position:fixed;top:env(safe-area-inset-top,0px);left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100% - 16px);box-sizing:border-box;z-index:1000;padding:4px 10px;background:#fffbeb;color:#78350f;font-size:13px;border-radius:0 0 8px 8px;pointer-events:none';
   connectionNotice.setAttribute('role', 'status');
   const connectionText = document.createElement('span');
   const reconnectButton = document.createElement('button');
@@ -54073,6 +54076,10 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
     const scope = window.HaetsalRealtimeScope;
     const health = scope && scope.getRecoveryState ? scope.getRecoveryState() : null;
     if(transition && ['online','foreground','authenticated-scopes','server-scope-snapshot'].includes(reason) && (reason !== 'server-scope-snapshot' || (health && health.exhausted)) && scope && scope.recoverySignal) scope.recoverySignal();
+    if(connectionTimer && reason === 'late-policy' && connectionError === 'connection/wait-timeout'){
+      clearTimeout(connectionTimer);
+      connectionTimer = null;
+    }
     const receiptRecovery = isOriginalOrderSaveUnknown() && (transition || receiptSignal || reason === 'token-verified');
     if(connectionState === 'ready' && !(health && (health.confirmationDue || health.unauthenticated)) && !receiptRecovery) return Promise.resolve(true);
     const live = scope && scope.getLiveOrderSnapshot ? scope.getLiveOrderSnapshot() : null;
@@ -54103,22 +54110,44 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
   }
 
   function renderConnectionNotice(){
-    const saving = window.HaetsalCloudStore && ['saving','unknown'].includes(window.HaetsalCloudStore.getSyncStatus('order').phase);
-    const stages = { auth:'인증 상태', persistence:'로그인 저장소', login:'로그인', permission:'권한', policy:'실행 정책', 'permission-recheck':'현재 권한', snapshot:'서버의 현재 주문 목록', save:'원래 저장 결과' };
+    const unknown = isOriginalOrderSaveUnknown();
+    const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    const stopped = !!(window.HaetsalRuntimeGuard && window.HaetsalRuntimeGuard.isStopped());
+    const quota = window.HaetsalFirestoreQuotaGuard;
+    const quotaBlocked = !!(quota && quota.isBlocked());
+    const canProbe = quotaBlocked && quota.canAttemptRecoveryProbe && quota.canAttemptRecoveryProbe();
+    if(quotaNoticeTimer){ clearTimeout(quotaNoticeTimer); quotaNoticeTimer = null; }
+    if(quotaBlocked && !canProbe && quota.recoveryProbeAfter && !stopped){
+      const delay = quota.recoveryProbeAfter() - Date.now();
+      if(delay > 0) quotaNoticeTimer = setTimeout(renderConnectionNotice, Math.min(delay, 2147483647));
+    }
+    const busy = !!connectionTask || (connectionState === 'starting' && connectionRun && !connectionRun.finished);
+    const failed = connectionState === 'failed';
+    const liveError = connectionFailures.get('live-order-query');
+    const receivingError = connectionFailures.size > (liveError === 'live-order-pending-write' ? 1 : 0);
+    const stages = { auth:'인증 상태', persistence:'로그인 저장소', login:'로그인', permission:'권한', policy:'앱 사용 가능 여부', 'permission-recheck':'현재 권한', snapshot:'현재 주문 목록', save:'원래 저장 결과' };
     const stage = stages[connectionRun && connectionRun.stage] || '연결';
-    connectionNotice.hidden = connectionState === 'ready' && connectionFailures.size === 0 && !saving && !isConnectionStopped();
-    connectionText.textContent = isConnectionStopped() ? '안전 조건에 따라 동기화가 중지되었습니다. 상태를 확인하세요. ' : connectionState === 'ready'
-      ? (connectionTask && connectionRun && connectionRun.limited && !connectionRun.finished
-          ? stage + ' 확인 중입니다. 확인된 현재 작업 화면은 유지합니다. ' + (saving ? '원래 저장 결과는 별도로 미확정입니다. ' : '')
-          : saving ? '수신 연결과 별개로 원래 저장 결과를 기다리고 있습니다. 미확정 요청을 다시 처리하지 마세요. ' : '일부 실시간 연결을 확인하지 못했습니다. 주문이 0건이라는 뜻은 아닙니다. ')
-      : connectionState === 'starting'
-        ? stage + ' 확인 중입니다. ' + (saving ? '원래 저장 결과는 아직 미확정입니다. ' : '')
-        : connectionError === 'live-order-list-partial'
-          ? '서버 목록이 조회 한도 300건에 닿아 전체 목록을 확인하지 못했습니다. 주문이 없는 뜻은 아닙니다. ' + (saving ? '원래 저장 결과는 별도로 확인 중입니다. ' : '')
-          : connectionError === 'connection/wait-timeout'
-            ? '전체 연결 대기 기준(15초)이 지나 앱의 대기를 마쳤습니다. 마지막 확인 단계는 ' + stage + '입니다. ' + (connectionRun && connectionRun.ordersConfirmed && (!connectionRun.isSnapshotCurrent || connectionRun.isSnapshotCurrent()) ? '현재 주문 수신은 확인했습니다. ' : '최신 목록은 아직 미확인입니다. ') + (saving ? '원래 저장 결과는 미확정이며 재발행하지 않았습니다. ' : '') + '연결이 회복되면 자동 확인하며, 다시 연결로도 확인할 수 있습니다. '
-            : '연결 또는 인증 확인을 완료하지 못했습니다 (' + connectionError + '). 주문이 0건이라는 뜻은 아닙니다. ';
-    reconnectButton.disabled = !!connectionTask || !!(window.HaetsalRuntimeGuard && window.HaetsalRuntimeGuard.isStopped());
+    let message = '';
+    if(stopped) message = '동기화가 중지되었습니다. 앱 사용 상태를 확인하세요.';
+    else if(offline) message = '오프라인 · 인터넷이 돌아오면 자동으로 확인합니다.';
+    else if(quotaBlocked) message = '서버 사용 한도로 동기화가 중지되었습니다.';
+    else if(connectionError === 'live-order-list-partial') message = '주문이 300건 이상으로 목록 일부만 표시됩니다.';
+    else if(failed && connectionError === 'connection/wait-timeout'){
+      const confirmed = connectionRun && connectionRun.ordersConfirmed && (!connectionRun.isSnapshotCurrent || connectionRun.isSnapshotCurrent());
+      message = '전체 연결 대기 기준(15초) 경과. 마지막 확인 단계는 ' + stage + '입니다. ' + (confirmed ? '주문 수신 확인됨.' : '최신 목록 미확인.');
+    }else if(failed && !connectionTimer) message = '서버 연결 또는 로그인 확인이 필요합니다.';
+    else if(receivingError && liveError && liveError !== 'live-order-pending-write') message = '최신 주문 목록 미확인';
+    else if(receivingError) message = '일부 정보의 실시간 수신 미확인';
+    else if(failed) message = '연결 복구 중';
+    if(unknown) message += (message ? ' ' : '') + '원래 저장 결과는 미확정입니다. 같은 요청을 다시 처리하지 마세요.';
+    // Routine policy checks and ordinary writes do not need a blocking progress bar.
+    connectionNotice.hidden = !message;
+    if(connectionText.textContent !== message) connectionText.textContent = message;
+    reconnectButton.disabled = busy || stopped || offline;
+    reconnectButton.hidden = reconnectButton.disabled || !message || !!connectionTimer
+      || (quotaBlocked && !canProbe)
+      || (!quotaBlocked && !failed && !unknown && liveError === 'live-order-unconfirmed' && connectionFailures.size === 1);
+    reconnectButton.style.cssText = 'pointer-events:auto;margin-left:6px;min-height:36px;padding:6px 10px;font-size:13px;' + (reconnectButton.hidden ? 'display:none' : '');
   }
 
   function isCurrentConnectionRun(run){
@@ -54131,8 +54160,8 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
     if(!isCurrentConnectionRun(run)) throw Object.assign(new Error('connection-superseded'), { code:'auth/session-changed' });
     run.stage = stage;
     renderConnectionNotice();
-    // List evidence belongs to this attempt; pending login and original writes remain shared.
-    const key = stage === 'snapshot' ? null : stage + ':' + (stage === 'login' || stage === 'persistence' || stage === 'auth' ? '' : operatorAuthGeneration);
+    // Reads are owned by this attempt. Only login, auth and original writes stay shared.
+    const key = stage === 'snapshot' || stage === 'policy' ? null : stage + ':' + (stage === 'login' || stage === 'persistence' || stage === 'auth' ? '' : operatorAuthGeneration);
     let task = key && connectionPendingSteps.get(key);
     if(!task){
       task = Promise.resolve().then(() => {
@@ -54238,7 +54267,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
         }
         return true;
       }
-      const policy = await waitForConnectionStep(run, 'policy', () => loadRuntimePolicyOnce({ allowQuotaRecoveryProbe:quotaRecovery }));
+      const policy = await waitForConnectionStep(run, 'policy', () => loadRuntimePolicyOnce({ allowQuotaRecoveryProbe:quotaRecovery, connectionRun:run }));
       if(isConnectionStopped()) return false;
       if(user !== auth.currentUser || currentGeneration !== operatorAuthGeneration) throw Object.assign(new Error('인증 사용자가 변경되었습니다.'), { code:'auth/session-changed' });
       if(policy.blocked){ connectionState = 'blocked'; connectionError = 'runtime-policy-blocked'; return false; }
@@ -54295,10 +54324,17 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       if(!limited){ connectionState = 'failed'; connectionError = run.error; }
       console.error('Firebase 연결 준비 실패:', error);
       if(!limited && connectionError !== 'connection/wait-timeout' && !['snapshot','save'].includes(run.stage)
+        && !(run.stage === 'policy' && isTransientConnectionError(error) && connectionAttempt < 6)
         && !['saving','unknown'].includes(window.HaetsalCloudStore.getSyncStatus('order').phase)) window.HaetsalCloudStore.markAllConnectionErrors('클라우드 연결 실패 (' + connectionError + ')');
-      if(isTransientConnectionError(error) && connectionAttempt < 6 && !isConnectionStopped()){
+      const retryPolicy = run.stage === 'policy' && run.error === 'connection/wait-timeout';
+      if((isTransientConnectionError(error) || retryPolicy) && connectionAttempt < 6 && !isConnectionStopped()
+        && (typeof navigator === 'undefined' || navigator.onLine !== false)){
         const delay = Math.min(30000, 1000 * Math.pow(2, connectionAttempt - 1)) * (0.8 + Math.random() * 0.4);
-        connectionTimer = setTimeout(() => { connectionTimer = null; startConnectionAttempt(false, automatic, receiptSignal); }, delay);
+        connectionTimer = setTimeout(() => {
+          connectionTimer = null;
+          if(typeof navigator !== 'undefined' && navigator.onLine === false){ renderConnectionNotice(); return; }
+          startConnectionAttempt(false, automatic, receiptSignal);
+        }, delay);
       }
       return false;
     }).finally(() => {
@@ -54338,8 +54374,15 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
   reconnectButton.addEventListener('click', () => startConnectionAttempt(true));
   let connectionWasOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
   let connectionWasHidden = !!document.hidden;
-  window.addEventListener('offline', () => { connectionWasOffline = true; });
-  window.addEventListener('online', event => { const changed = connectionWasOffline || event?.isTrusted === true; connectionWasOffline = false; requestConnectionRecovery('online', changed); });
+  window.addEventListener('offline', () => {
+    connectionWasOffline = true;
+    if(connectionRun && connectionRun.stage === 'policy'){
+      if(connectionTimer){ clearTimeout(connectionTimer); connectionTimer = null; }
+      if(connectionTask && !connectionRun.finished) connectionRun.cancel('unavailable');
+    }
+    renderConnectionNotice();
+  });
+  window.addEventListener('online', event => { const changed = connectionWasOffline || event?.isTrusted === true; connectionWasOffline = false; renderConnectionNotice(); requestConnectionRecovery('online', changed); });
   document.addEventListener('visibilitychange', () => { const changed = connectionWasHidden && !document.hidden; connectionWasHidden = !!document.hidden; if(changed) requestConnectionRecovery('foreground', true); });
   window.addEventListener('haetsal:runtime-stopped', () => { if(connectionTimer) clearTimeout(connectionTimer); connectionTimer = null; if(connectionTask && connectionRun) connectionRun.cancel('runtime-stopped'); renderConnectionNotice(); });
 
@@ -55216,7 +55259,8 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
     const opts = options && typeof options === 'object' ? options : {};
     const policyUser = auth.currentUser;
     const policyAuthGeneration = operatorAuthGeneration;
-    const isCurrentPolicyRead = () => auth.currentUser === policyUser && operatorAuthGeneration === policyAuthGeneration;
+    const isCurrentPolicyRead = () => auth.currentUser === policyUser && operatorAuthGeneration === policyAuthGeneration
+      && (!opts.connectionRun || isCurrentConnectionRun(opts.connectionRun));
     const quotaGuard = window.HaetsalFirestoreQuotaGuard;
     if(quotaGuard && typeof quotaGuard.isBlocked === 'function' && quotaGuard.isBlocked()){
       const claimedProbe = opts.allowQuotaRecoveryProbe === true
@@ -55231,8 +55275,14 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       }
     }
     try{
-      const snapshot = await getDocFromServer(runtimePolicyRef);
+      const snapshot = opts.connectionRun
+        ? await readConnectionPolicySnapshot(opts.connectionRun)
+        : await getDocFromServer(runtimePolicyRef);
       if(!isCurrentPolicyRead()) throw Object.assign(new Error('connection-superseded'), { code:'auth/session-changed' });
+      // A normal reconnect that started before a quota stop is not an authorized recovery probe.
+      if(opts.connectionRun && !opts.allowQuotaRecoveryProbe && window.HaetsalFirestoreQuotaGuard?.isBlocked()){
+        return { checked:false, blocked:true, quotaBlocked:true };
+      }
       clearFirestoreQuotaExceeded('runtime-policy-read-success');
       if(!snapshot.exists()){
         return window.HaetsalRuntimeGuard && typeof window.HaetsalRuntimeGuard.applyRuntimePolicy === 'function'
@@ -55255,6 +55305,32 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
         || (quotaGuard && typeof quotaGuard.isBlocked === 'function' && quotaGuard.isBlocked());
       return remainsQuotaBlocked ? { ...failurePolicy, blocked:true, quotaBlocked:true } : { ...failurePolicy, failureCode:String(error && error.code || '') };
     }
+  }
+
+  // Unlike an uncancellable get, this short-lived read cannot hold the next reconnect hostage.
+  function readConnectionPolicySnapshot(run){
+    return new Promise((resolve, reject) => {
+      let unsubscribe, finished = false;
+      function finish(error, snapshot){
+        if(finished) return;
+        finished = true;
+        clearTimeout(timer);
+        run.cleanups.delete(cancel);
+        if(unsubscribe) unsubscribe();
+        if(error) reject(error); else resolve(snapshot);
+      }
+      const cancel = () => finish(Object.assign(new Error('connection-superseded'), { code:'auth/session-changed' }));
+      run.cleanups.add(cancel);
+      const timer = setTimeout(() => finish(Object.assign(new Error('policy-timeout'), { code:'deadline-exceeded' })),
+        connectionAttempt === 1 ? 5000 : 12000);
+      try{
+        unsubscribe = onSnapshot(runtimePolicyRef, { includeMetadataChanges:true }, snapshot => {
+          if(!isCurrentConnectionRun(run)) return cancel();
+          if(snapshot.metadata?.fromCache === false && snapshot.metadata.hasPendingWrites === false) finish(null, snapshot);
+        }, error => finish(error));
+        if(finished) unsubscribe();
+      }catch(error){ finish(error); }
+    });
   }
 
   // Readiness stays pending after a transient failure; the finite controller resumes the same initialization.
@@ -65060,7 +65136,14 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
 
       const startCurrentDateQuery = function(compatibilityMode=false){
         if(stopped) return;
-        if(scopeInstance){ scopeInstance.status = 'starting'; scopeInstance.statusSince = Date.now(); scopeInstance.recoveryChecked = false; scopeInstance.confirmedTokenGeneration = null; scheduleScopedRealtimeStallCheck(scopeInstance); }
+        if(scopeInstance){
+          scopeInstance.status = 'starting';
+          scopeInstance.statusSince = Date.now();
+          scopeInstance.lastHealthyAt = 0;
+          scopeInstance.recoveryChecked = false;
+          scopeInstance.confirmedTokenGeneration = null;
+          scheduleScopedRealtimeStallCheck(scopeInstance);
+        }
         for(const cancel of confirmationCleanups) cancel();
         window.HaetsalConnection.scopeFailed('live-order-query', 'live-order-unconfirmed');
         const currentQueryGeneration = ++queryGeneration;
@@ -65570,13 +65653,24 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       if(entry.recoveryTimer) clearTimeout(entry.recoveryTimer);
       entry.recoveryTimer = null;
       if(entry.key !== 'live-order-query' || entry.recoveryChecked || !['starting','cached'].includes(entry.status)) return;
+      // A previously live dashboard can check the server early without replacing its listener.
+      // Keep the original stall deadline and limit extra probes during network flapping.
+      const now = Date.now();
+      const early = entry.status === 'cached' && entry.lastHealthyAt > 0
+        && (entry.lastEarlyCheckAt == null || now - entry.lastEarlyCheckAt >= 30000)
+        && now - entry.statusSince < CONNECTION_WAIT_TIMEOUT_MS;
       entry.recoveryTimer = setTimeout(() => {
         entry.recoveryTimer = null;
         if(scopedRealtimeSubscriptions.get(entry.key) !== entry || entry.released || !['starting','cached'].includes(entry.status)) return;
-        entry.recoveryChecked = true;
+        if(early && Date.now() - entry.statusSince < CONNECTION_WAIT_TIMEOUT_MS){
+          entry.lastEarlyCheckAt = Date.now();
+          scheduleScopedRealtimeStallCheck(entry);
+        }else{
+          entry.recoveryChecked = true;
+        }
         tabletRuntimeDiagnostics.observeRealtimeState({ scope:entry.key, state:'stalled-confirmation-request', restartCount:Number((scopedRealtimeRetryStates.get(entry.key) || {}).attempt || 0) });
         if(isScopedRealtimeRecoveryAllowed()) window.HaetsalConnection.recover('stalled-live-scope');
-      }, Math.max(0, CONNECTION_WAIT_TIMEOUT_MS - (Date.now() - entry.statusSince)));
+      }, Math.max(0, (early ? 3000 : CONNECTION_WAIT_TIMEOUT_MS) - (now - entry.statusSince)));
     }
 
     function resumeExhaustedScopedRealtimeSubscriptions(){
@@ -65616,12 +65710,14 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       if(!entry || (scopeInstance && entry !== scopeInstance)) return false;
       const metadata = snapshot && snapshot.metadata;
       if(!metadata || metadata.fromCache || metadata.hasPendingWrites){
-        const status = metadata && metadata.hasPendingWrites ? 'pending-write' : 'cached';
+        // A local write must not mask loss of server evidence or reset the cache timer.
+        const cacheOnly = key === 'live-order-query' && metadata && metadata.fromCache === true;
+        const status = !cacheOnly && metadata && metadata.hasPendingWrites ? 'pending-write' : 'cached';
         if(entry.status !== status){
           entry.statusSince = Date.now();
           entry.recoveryChecked = false;
           entry.confirmedTokenGeneration = null;
-          if(key === 'live-order-query') window.HaetsalConnection.scopeFailed(key, 'live-order-unconfirmed');
+          if(key === 'live-order-query') window.HaetsalConnection.scopeFailed(key, status === 'pending-write' ? 'live-order-pending-write' : 'live-order-unconfirmed');
         }
         entry.status = status;
         scheduleScopedRealtimeStallCheck(entry);
@@ -65639,6 +65735,16 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       });
       clearScopedRealtimeRetryState(key);
       window.HaetsalConnection.scopeHealthy(key, recovered);
+      // A real server event can arrive without an online event. Wake only a missing
+      // order listener parked offline, never a timed backoff or a terminal failure.
+      const waiting = scopedRealtimeRetryStates.get('live-order-query');
+      if(key !== 'live-order-query' && waiting && waiting.waiting && !waiting.timer
+        && !waiting.terminal && !waiting.exhausted && !scopedRealtimeSubscriptions.has('live-order-query')
+        && isScopedRealtimeRecoveryAllowed() && getRealtimeScopeState().operatorDashboard){
+        waiting.waiting = false;
+        waiting.ready = true;
+        syncScopedRealtimeSubscriptions();
+      }
       return true;
     }
 
