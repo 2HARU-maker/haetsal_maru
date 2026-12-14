@@ -11526,8 +11526,8 @@ window.HaetsalFullscreen = (function(){
 </script>
 <script>
 window.HaetsalRuntimeGuard = (function(){
-  const APP_BUILD_NUMBER = 202612150058;
-  const APP_BUILD_LABEL = '20261215_0058';
+  const APP_BUILD_NUMBER = 202612150106;
+  const APP_BUILD_LABEL = '20261215_0106';
   const WRITE_SCHEMA_VERSION = 5;
   const IDLE_LIMIT_MS = 3 * 60 * 60 * 1000;
   const ACTIVITY_KEY = 'haetsalmaru_last_activity_at_v1';
@@ -65065,7 +65065,11 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
 
     function syncOrderGuardVerifications(wanted){
       if(!wanted || !window.OrderModule || typeof window.OrderModule.getProductionQueueOrderIds !== 'function'){
-        stopAllOrderGuardVerifications();
+        // A render can resync scopes while a customer's own order proof is still in flight.
+        for(const [id, entry] of orderGuardVerificationEntries){
+          if(entry.liveQueryGeneration || !orderGuardVerificationRetainCounts.has(id)
+            || !scopedRealtimeSubscriptions.has('user-live-order:' + id)) stopOrderGuardVerification(id);
+        }
         return;
       }
       const activeIds = new Set(window.OrderModule.getProductionQueueOrderIds().map(value => String(value || '').trim()).filter(Boolean));
@@ -65631,8 +65635,18 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       const targetOrderId = String(orderId || '').trim();
       const scopeKey = 'user-live-order:' + targetOrderId;
       let initialSnapshotReceived = false;
+      let sequence = 0;
       return onSnapshot(getLiveOrderRef(targetOrderId), { includeMetadataChanges:true }, docSnap => {
         if(!markScopedRealtimeSubscriptionHealthy(scopeKey, scopeInstance, docSnap)) return;
+        const current = ++sequence;
+        const owner = auth.currentUser, generation = operatorAuthGeneration;
+        const isCurrent = () => current === sequence && !scopeInstance.released
+          && scopedRealtimeSubscriptions.get(scopeKey) === scopeInstance
+          && auth.currentUser === owner && generation === operatorAuthGeneration
+          && !isOrderGuardVerificationReadBlocked();
+        if(scopeInstance.guardTimer) clearTimeout(scopeInstance.guardTimer);
+        scopeInstance.guardTimer = null;
+        scopeInstance.resumeGuard = null;
         const isInitialSnapshot = !initialSnapshotReceived;
         initialSnapshotReceived = true;
         if(!docSnap.exists()) return;
@@ -65640,8 +65654,22 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
         if(!payload || !Object.prototype.hasOwnProperty.call(payload, 'data')) return;
         rememberLiveOrderDocumentWriteSignature(payload.data);
         const statisticsScope = getOrderStatisticsScope();
-        filterIncomingOrdersByCloudGuards([payload.data]).then(verifiedOrders => {
-          if(scopeInstance && scopeInstance.released) return;
+        let retries = 0;
+        const verifyLatest = async() => {
+          if(!isCurrent()) return;
+          let retryable = false;
+          const verifiedOrders = await filterIncomingOrdersByCloudGuards([payload.data], {
+            retryFailedEntry:true, onRetryableFailure:() => { retryable = true; }
+          });
+          if(!isCurrent()) return;
+          if(retryable && retries < 2){
+            scopeInstance.guardTimer = setTimeout(() => {
+              scopeInstance.guardTimer = null;
+              if(!isCurrent()) return;
+              if(!isScopedRealtimeRecoveryAllowed()) scopeInstance.resumeGuard = verifyLatest;
+              else verifyLatest();
+            }, ++retries === 1 ? 1800 : 6000);
+          }
           if(verifiedOrders.length && window.HaetsalOrderLiveQueue && typeof window.HaetsalOrderLiveQueue.receiveLiveOrderDocs === 'function'){
             window.HaetsalOrderLiveQueue.receiveLiveOrderDocs(verifiedOrders, '사용자 주문별 실시간 저장소', {
               statisticsScope,
@@ -65652,7 +65680,8 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
               fromCache:!!(docSnap.metadata && docSnap.metadata.fromCache)
             });
           }
-        });
+        };
+        verifyLatest();
       }, error => {
         if(scopeInstance && scopeInstance.released) return;
         const quotaBlocked = markFirestoreQuotaExceeded(error, 'user-live-order-listener-' + targetOrderId);
@@ -65867,6 +65896,12 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
         wake = true;
       }
       if(wake) syncScopedRealtimeSubscriptions();
+      for(const parked of scopedRealtimeSubscriptions.values()){
+        if(!parked.resumeGuard) continue;
+        const resume = parked.resumeGuard;
+        parked.resumeGuard = null;
+        resume();
+      }
       for(const cached of scopedRealtimeSubscriptions.values()){
         if(cached.key !== 'live-order-query' && cached.status === 'cached' && cached.recoveryChecked) restartCachedScope(cached);
       }

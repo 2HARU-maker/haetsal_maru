@@ -108,6 +108,45 @@ async function verify(name,run){
 let finished=false;
 process.once('beforeExit',()=>{if(!finished)process.exitCode=1;});
 (async()=>{
+  async function userOrder(p,m){
+    m.add(61);
+    const mod=p.c.OrderModule;
+    mod.state.appRole='GUEST';mod.state.currentView='ORDER_MAIN';
+    mod.getCurrentUserActiveOrderIds=()=>['synthetic61'];
+    p.c.HaetsalRealtimeScope.sync();await p.tick(0);
+    const key='live_order_synthetic61';
+    assert.equal(m.active(key).length,1);
+    const send=stage=>{
+      const order={...m.rows[0],workStage:stage};
+      m.emit(key,{metadata:{fromCache:false,hasPendingWrites:false},exists:()=>true,data:()=>({data:{order}})});
+    };
+    m.handler=()=>true;
+    send('PRODUCTION_WAITING');await p.tick(12500);
+    assert(!p.has(61));assert.equal(m.guardCalls.length,2);
+    m.handler=null;
+    return send;
+  }
+  await verify('user guard timeout self-recovers without new data',async(p,m)=>{
+    await userOrder(p,m);await p.tick(3000);
+    assert(p.has(61));assert.equal(m.guardCalls.length,4);
+  });
+  await verify('user gets only newest same-revision response after guard timeout',async(p,m)=>{
+    const send=await userOrder(p,m);
+    send('DELIVERY_WAITING');await p.tick(0);
+    assert(p.has(61));await p.tick(9000);
+    assert.deepEqual(p.records.map(r=>r[3]),['DELIVERY_WAITING']);
+  });
+  await verify('user proof deferred offline resumes on clean server signal',async(p,m)=>{
+    await userOrder(p,m);m.network=false;await p.tick(3000);
+    assert.equal(m.guardCalls.length,2);assert(!p.has(61));
+    m.network=true;m.aux();await p.tick(100);
+    assert(p.has(61));assert.equal(m.guardCalls.length,4);
+  });
+  await verify('user listener release cancels pending proof',async(p,m)=>{
+    await userOrder(p,m);p.c.OrderModule.getCurrentUserActiveOrderIds=()=>[];
+    p.c.HaetsalRealtimeScope.sync();await p.tick(20000);
+    assert.equal(m.guardCalls.length,2);assert(!p.has(61));
+  });
   await verify('failed guard retried with no new order',async(p,m)=>{
     let failed=false;
     m.handler=(ids,next,error)=>{
