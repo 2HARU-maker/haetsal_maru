@@ -11526,8 +11526,8 @@ window.HaetsalFullscreen = (function(){
 </script>
 <script>
 window.HaetsalRuntimeGuard = (function(){
-  const APP_BUILD_NUMBER = 202612150022;
-  const APP_BUILD_LABEL = '20261215_0022';
+  const APP_BUILD_NUMBER = 202612150106;
+  const APP_BUILD_LABEL = '20261215_0106';
   const WRITE_SCHEMA_VERSION = 5;
   const IDLE_LIMIT_MS = 3 * 60 * 60 * 1000;
   const ACTIVITY_KEY = 'haetsalmaru_last_activity_at_v1';
@@ -19845,7 +19845,7 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
       const previous = currentDayLiveOrderAuthority;
       const sameDate = previous.dateKey === nextDateKey;
       const retainConfirmed = sameDate && opts.resetScope !== true && opts.retainConfirmed === true;
-      if(opts.status === 'verifying' && retainConfirmed
+      if(opts.status === 'verifying' && !opts.verificationFailed && retainConfirmed
         && Array.from(nextIds).every(orderId => previous.ids.has(orderId))) return false;
       const verifiedIds = retainConfirmed && opts.includeVerified === true ? new Set(nextIds) : new Set();
       if(retainConfirmed){
@@ -54088,7 +54088,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       && live && live.ready && listProof && live.scope === listProof && listProof.isCurrent()
       && connectionRun.user === auth.currentUser && connectionRun.authGeneration === operatorAuthGeneration;
     if(connectionState === 'blocked' || (connectionState === 'failed' && !isTransientConnectionError({ code:connectionError })
-      && !['connection/wait-timeout','unauthenticated','firestore/unauthenticated'].includes(connectionError)
+      && !['connection/wait-timeout','unauthenticated','firestore/unauthenticated','live-order-guard-unverified'].includes(connectionError)
       && !(recoveredList && ['live-order-list-partial','live-order-list-unconfirmed','live-order-unconfirmed'].includes(connectionError)))) return Promise.resolve(false);
     if(transition && !connectionTask && connectionAttempt >= 6 && connectionRecoveryEpochs < 2 && Date.now() - connectionRecoverySignalAt >= 30000){
       connectionRecoveryEpochs += 1;
@@ -54376,6 +54376,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
   let connectionWasHidden = !!document.hidden;
   window.addEventListener('offline', () => {
     connectionWasOffline = true;
+    window.HaetsalRealtimeScope?.noteOffline?.();
     if(connectionRun && connectionRun.stage === 'policy'){
       if(connectionTimer){ clearTimeout(connectionTimer); connectionTimer = null; }
       if(connectionTask && !connectionRun.finished) connectionRun.cancel('unavailable');
@@ -64449,6 +64450,8 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
     const pendingOrderGuardVerificationEntries = new Set();
     const ORDER_GUARD_QUERY_CHUNK_SIZE = 30;
     let orderGuardVerificationFlushScheduled = false;
+    let guardBatchesInFlight = 0;
+    const GUARD_BATCH_CONCURRENCY = 3;
     let liveOrderQueryGuardVerificationGeneration = 0;
     let liveOrderRestoreSnapshot = null;
     let liveOrderServerConfirmationSequence = 0;
@@ -64526,7 +64529,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
 
     function isOrderGuardVerificationRetryableError(error){
       const code = String((error && (error.code || error.name)) || '').trim().toLowerCase();
-      return code === 'unavailable' || code === 'firestore/unavailable';
+      return /^(firestore\/)?(unavailable|deadline-exceeded|aborted|internal)$/.test(code);
     }
 
     function isOrderGuardVerificationRetryableFailure(result){
@@ -64535,6 +64538,37 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
         && !result.released
         && !result.stopped
         && isOrderGuardVerificationRetryableError(result.error));
+    }
+
+    // Each read is owned by its batch. A stalled socket must not keep a slot forever.
+    function readGuardServerSnapshot(target, entries){
+      return new Promise((resolve, reject) => {
+        const owner = auth.currentUser;
+        const generation = operatorAuthGeneration;
+        let unsubscribe, done = false;
+        const current = () => owner === auth.currentUser && generation === operatorAuthGeneration
+          && entries.some(isOrderGuardVerificationEntryCurrent) && !isOrderGuardVerificationReadBlocked();
+        function finish(error, snapshot){
+          if(done) return;
+          done = true;
+          clearTimeout(deadline);
+          for(const entry of entries) if(entry.cancelRead === cancel) entry.cancelRead = null;
+          if(unsubscribe) unsubscribe();
+          if(error) reject(error); else resolve(snapshot);
+        }
+        const fail = code => finish(Object.assign(new Error(code), { code }));
+        const cancel = () => { if(!current()) fail('guard-released'); };
+        const deadline = setTimeout(() => fail('deadline-exceeded'), 6000);
+        if(!current()) return cancel();
+        for(const entry of entries) entry.cancelRead = cancel;
+        try{
+          unsubscribe = onSnapshot(target, { includeMetadataChanges:true }, snapshot => {
+            if(!current()) return cancel();
+            if(snapshot.metadata?.fromCache === false && snapshot.metadata.hasPendingWrites === false) finish(null, snapshot);
+          }, error => finish(error));
+          if(done) unsubscribe();
+        }catch(error){ finish(error); }
+      });
     }
 
     async function readOrderGuardDocumentOnce(kind, orderId, entry, options){
@@ -64551,7 +64585,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
             ? 'guardClosedDirectFallbackRequests'
             : 'guardRevivedDirectFallbackRequests', 1);
         }
-        const snapshot = await getDocFromServer(doc(collectionRef, guardDocId));
+        const snapshot = await readGuardServerSnapshot(doc(collectionRef, guardDocId), [entry]);
         if(!isOrderGuardVerificationEntryCurrent(entry)) return { ok:false, released:true };
         addRealtimeUsageDiagnostic('guardSnapshotReads', 1);
         const normalized = normalizeGuardSnapshot(kind, snapshot);
@@ -64602,10 +64636,10 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
             Number(realtimeUsageDiagnostics.guardMaxBoundedQuerySize || 0),
             entriesByDocId.size
           );
-          const snapshot = await getDocsFromServer(query(
+          const snapshot = await readGuardServerSnapshot(query(
             collectionRef,
             where(documentId(), 'in', Array.from(entriesByDocId.keys()))
-          ));
+          ), chunk);
           if(snapshot.metadata && snapshot.metadata.fromCache){
             const cacheError = new Error('Guard server query returned a cache snapshot.');
             cacheError.code = 'guard-query-from-cache';
@@ -64637,7 +64671,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
             chunk.forEach(entry => results.set(entry, { ok:false, error, stopped:true }));
             continue;
           }
-          if(isOrderGuardVerificationRetryableError(error)){
+          if(isOrderGuardVerificationRetryableError(error) || /^(guard-released|(?:firestore\/)?(?:permission-denied|unauthenticated))$/.test(error?.code)){
             chunk.forEach(entry => results.set(entry, { ok:false, error }));
             continue;
           }
@@ -64666,36 +64700,53 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
     }
 
     async function flushOrderGuardVerificationEntries(entries){
-      const pending = entries.filter(entry => entry && !entry.settled);
+      const pending = entries.filter(entry => !entry.settled && isOrderGuardVerificationEntryCurrent(entry));
       if(!pending.length) return;
       addRealtimeUsageDiagnostic('guardVerificationBatches', 1);
-      const closedResults = await readOrderGuardDocumentsBounded('closed', pending);
-      const revivedResults = await readOrderGuardDocumentsBounded('revived', pending);
-      pending.forEach(entry => {
-        settleOrderGuardVerificationEntry(entry, [closedResults.get(entry), revivedResults.get(entry)]);
-      });
+      let missing = pending;
+      for(const kind of ['closed','revived']){
+        const initial = await readOrderGuardDocumentsBounded(kind, missing);
+        // Retry only failed IDs once. Never accept a partial guard pair.
+        const retry = missing.filter(entry => isOrderGuardVerificationRetryableFailure(initial.get(entry)));
+        if(retry.length && isScopedRealtimeRecoveryAllowed()){
+          await new Promise(resolve => setTimeout(resolve, 400));
+          if(isScopedRealtimeRecoveryAllowed()){
+            const fresh = await readOrderGuardDocumentsBounded(kind, retry);
+            for(const [entry, result] of fresh) initial.set(entry, result);
+          }
+        }
+        missing = missing.filter(entry => {
+          const result = initial.get(entry);
+          if(kind === 'closed' && result && result.ok) return true;
+          settleOrderGuardVerificationEntry(entry, [result]);
+          return false;
+        });
+        if(!missing.length) break;
+      }
     }
 
     function scheduleOrderGuardVerification(entry){
-      pendingOrderGuardVerificationEntries.add(entry);
-      if(orderGuardVerificationFlushScheduled) return;
+      if(entry) pendingOrderGuardVerificationEntries.add(entry);
+      if(orderGuardVerificationFlushScheduled || guardBatchesInFlight >= GUARD_BATCH_CONCURRENCY) return;
       orderGuardVerificationFlushScheduled = true;
-      Promise.resolve().then(async() => {
-        const entries = Array.from(pendingOrderGuardVerificationEntries);
-        pendingOrderGuardVerificationEntries.clear();
-        try{
-          await flushOrderGuardVerificationEntries(entries);
-        }catch(error){
-          markFirestoreQuotaExceeded(error, 'order-guard-verification-batch');
-          addRealtimeUsageDiagnostic('guardVerificationFailures', 1);
-          console.error('Firestore 주문 차단 기록 묶음 확인 처리 실패:', error);
-          entries.forEach(entry => settleOrderGuardVerificationEntry(entry, [{ ok:false, error }]));
-        }finally{
-          orderGuardVerificationFlushScheduled = false;
-          if(pendingOrderGuardVerificationEntries.size){
-            const nextEntry = pendingOrderGuardVerificationEntries.values().next().value;
-            if(nextEntry) scheduleOrderGuardVerification(nextEntry);
+      Promise.resolve().then(() => {
+        orderGuardVerificationFlushScheduled = false;
+        while(guardBatchesInFlight < GUARD_BATCH_CONCURRENCY && pendingOrderGuardVerificationEntries.size){
+          const entries = [];
+          for(const item of pendingOrderGuardVerificationEntries){
+            pendingOrderGuardVerificationEntries.delete(item);
+            entries.push(item);
+            if(entries.length === ORDER_GUARD_QUERY_CHUNK_SIZE) break;
           }
+          guardBatchesInFlight++;
+          flushOrderGuardVerificationEntries(entries).catch(error => {
+            markFirestoreQuotaExceeded(error, 'order-guard-verification-batch');
+            addRealtimeUsageDiagnostic('guardVerificationFailures', 1);
+            entries.forEach(item => settleOrderGuardVerificationEntry(item, [{ ok:false, error }]));
+          }).finally(() => {
+            guardBatchesInFlight--;
+            if(pendingOrderGuardVerificationEntries.size) scheduleOrderGuardVerification();
+          });
         }
       });
     }
@@ -64705,6 +64756,9 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       const entry = orderGuardVerificationEntries.get(id);
       if(!entry) return false;
       entry.released = true;
+      pendingOrderGuardVerificationEntries.delete(entry);
+      if(entry.cancelRead) entry.cancelRead();
+      settleOrderGuardVerificationEntry(entry, [{ ok:false, released:true }]);
       orderGuardVerificationEntries.delete(id);
       return true;
     }
@@ -64748,7 +64802,10 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       }
       return entry.readyPromise.then(verified => {
         if(entry.released) return null;
-        if(!verified || entry.failed) return null;
+        if(!verified || entry.failed){
+          if(entry.retryable && opts.onRetryableFailure) opts.onRetryableFailure();
+          return null;
+        }
         return !!(window.OrderModule
           && typeof window.OrderModule.canAcceptCloudOrder === 'function'
           && window.OrderModule.canAcceptCloudOrder(order));
@@ -65008,14 +65065,21 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
 
     function syncOrderGuardVerifications(wanted){
       if(!wanted || !window.OrderModule || typeof window.OrderModule.getProductionQueueOrderIds !== 'function'){
-        stopAllOrderGuardVerifications();
+        // A render can resync scopes while a customer's own order proof is still in flight.
+        for(const [id, entry] of orderGuardVerificationEntries){
+          if(entry.liveQueryGeneration || !orderGuardVerificationRetainCounts.has(id)
+            || !scopedRealtimeSubscriptions.has('user-live-order:' + id)) stopOrderGuardVerification(id);
+        }
         return;
       }
       const activeIds = new Set(window.OrderModule.getProductionQueueOrderIds().map(value => String(value || '').trim()).filter(Boolean));
       const stateOrders = window.OrderModule.state && Array.isArray(window.OrderModule.state.orders) ? window.OrderModule.state.orders : [];
       stateOrders.forEach(order => {
         const orderId = String((order && order.id) || '').trim();
-        if(activeIds.has(orderId)) ensureOrderGuardVerification(order);
+        // Do not evict a fresher, still unconfirmed server revision with the old local row.
+        const existing = orderGuardVerificationEntries.get(orderId);
+        if(activeIds.has(orderId) && !orderGuardVerificationRetainCounts.has(orderId)
+          && !(existing && existing.liveQueryGeneration && (!existing.settled || existing.failed))) ensureOrderGuardVerification(order);
       });
       Array.from(orderGuardVerificationEntries.entries()).forEach(([orderId, entry]) => {
         if(!activeIds.has(orderId) && !orderGuardVerificationRetainCounts.has(orderId)) stopOrderGuardVerification(orderId);
@@ -65129,7 +65193,26 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
         if(liveOrderRestoreSnapshot !== proof) return;
         proof.ready = ready;
         proof.error = String(error || '');
-        if(ready) proof.serverSequence = ++liveOrderServerConfirmationSequence;
+        if(ready){
+          proof.serverSequence = ++liveOrderServerConfirmationSequence;
+          if(scopeInstance){
+            scopeInstance.guardUnverified = false;
+            scopeInstance.guardChecks = 0;
+            if(scopeInstance.guardTimer) clearTimeout(scopeInstance.guardTimer);
+            scopeInstance.guardTimer = null;
+          }
+        }else if(error === 'live-order-guard-unverified' && scopeInstance && proof.isCurrent()){
+          scopeInstance.guardUnverified = true;
+          window.HaetsalConnection.scopeFailed('live-order-query', error);
+          if(proof.retryableVerification && !scopeInstance.guardTimer && (scopeInstance.guardChecks || 0) < 2){
+            scopeInstance.guardChecks = (scopeInstance.guardChecks || 0) + 1;
+            scopeInstance.guardTimer = setTimeout(() => {
+              scopeInstance.guardTimer = null;
+              if(!proof.isCurrent() || !scopeInstance.guardUnverified || isScopedRealtimeGuardBlocked()) return;
+              window.HaetsalConnection.recover('stalled-live-scope');
+            }, scopeInstance.guardChecks === 1 ? 1800 : 6000);
+          }
+        }
         if(ready && proof.isCurrent() && scopeInstance && scopeInstance.status === 'healthy') window.HaetsalConnection.scopeHealthy('live-order-query');
         if(window.HaetsalViewRestore && window.HaetsalViewRestore.onLiveSnapshot) window.HaetsalViewRestore.onLiveSnapshot();
       };
@@ -65140,6 +65223,10 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
           scopeInstance.status = 'starting';
           scopeInstance.statusSince = Date.now();
           scopeInstance.lastHealthyAt = 0;
+          if(scopeInstance.guardTimer) clearTimeout(scopeInstance.guardTimer);
+          scopeInstance.guardTimer = null;
+          scopeInstance.guardUnverified = false;
+          scopeInstance.guardChecks = 0;
           scopeInstance.recoveryChecked = false;
           scopeInstance.confirmedTokenGeneration = null;
           scheduleScopedRealtimeStallCheck(scopeInstance);
@@ -65206,6 +65293,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
           }
           let addedOrderCards = false;
           let hasUnverifiedOrders = false;
+          let retryableVerification = false;
           const isInitialSnapshot = !initialSnapshotReceived;
           if(snapshotIsHealthy) initialSnapshotReceived = true;
           const statisticsScope = getOrderStatisticsScope();
@@ -65323,6 +65411,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
             return change ? getOfficialLiveOrderFromData(change.doc.data()) : null;
           }).filter(Boolean);
           const finishSnapshot = verifiedOrders => {
+            restoreProof.retryableVerification = retryableVerification;
             let authorityChanged = false;
             if((verifiedRowsOnly || hasUnverifiedOrders) && window.OrderModule && typeof window.OrderModule.setCurrentDayLiveOrderAuthority === 'function'){
               const verifiedIds = verifiedOrders.filter(value => !isClosedLiveOrderPayload(value))
@@ -65337,6 +65426,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
                 deferRender:true,
                 retainConfirmed:true,
                 includeVerified:true,
+                verificationFailed:hasUnverifiedOrders,
                 status:hasUnverifiedOrders ? 'verifying' : snapshot.size >= LIVE_OPEN_ORDER_QUERY_LIMIT ? 'partial' : 'pending-write',
                 pendingIds,
                 pendingMembershipChanged:snapshot.docChanges().some(change => change.type === 'removed' && change.doc.metadata && change.doc.metadata.hasPendingWrites)
@@ -65407,6 +65497,8 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
               liveQueryGeneration:guardVerificationGeneration,
               // Each row has its own completed checks; list authority still waits for all rows.
               onVerified:applyVerifiedOrders,
+              retryFailedEntry:true,
+              onRetryableFailure:() => { retryableVerification = true; },
               onUnverified:() => { hasUnverifiedOrders = true; }
             }).then(verifiedOrders => {
               if(!restoreProof.isCurrent() || isScopedRealtimeGuardBlocked()) return;
@@ -65520,6 +65612,8 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
           if(!isCurrent() || !restoreProof.isCurrent()) throw Object.assign(new Error('scope-changed'), { code:'auth/session-changed' });
           if(!restoreProof.ready) throw Object.assign(new Error('live-order-list-unconfirmed'), { code:restoreProof.error || 'live-order-list-unconfirmed' });
           scopeInstance.confirmedTokenGeneration = confirmationTokenGeneration;
+          scopeInstance.transportUnconfirmed = false;
+          scopeInstance.recoveryDeferred = false;
           return { required:true, ready:true, isCurrent:() => restoreProof.isCurrent() && restoreProof.ready };
         };
         dateRolloverTimer = setTimeout(startCurrentDateQuery, getMillisUntilNextSeoulDate());
@@ -65541,8 +65635,18 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       const targetOrderId = String(orderId || '').trim();
       const scopeKey = 'user-live-order:' + targetOrderId;
       let initialSnapshotReceived = false;
+      let sequence = 0;
       return onSnapshot(getLiveOrderRef(targetOrderId), { includeMetadataChanges:true }, docSnap => {
         if(!markScopedRealtimeSubscriptionHealthy(scopeKey, scopeInstance, docSnap)) return;
+        const current = ++sequence;
+        const owner = auth.currentUser, generation = operatorAuthGeneration;
+        const isCurrent = () => current === sequence && !scopeInstance.released
+          && scopedRealtimeSubscriptions.get(scopeKey) === scopeInstance
+          && auth.currentUser === owner && generation === operatorAuthGeneration
+          && !isOrderGuardVerificationReadBlocked();
+        if(scopeInstance.guardTimer) clearTimeout(scopeInstance.guardTimer);
+        scopeInstance.guardTimer = null;
+        scopeInstance.resumeGuard = null;
         const isInitialSnapshot = !initialSnapshotReceived;
         initialSnapshotReceived = true;
         if(!docSnap.exists()) return;
@@ -65550,8 +65654,22 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
         if(!payload || !Object.prototype.hasOwnProperty.call(payload, 'data')) return;
         rememberLiveOrderDocumentWriteSignature(payload.data);
         const statisticsScope = getOrderStatisticsScope();
-        filterIncomingOrdersByCloudGuards([payload.data]).then(verifiedOrders => {
-          if(scopeInstance && scopeInstance.released) return;
+        let retries = 0;
+        const verifyLatest = async() => {
+          if(!isCurrent()) return;
+          let retryable = false;
+          const verifiedOrders = await filterIncomingOrdersByCloudGuards([payload.data], {
+            retryFailedEntry:true, onRetryableFailure:() => { retryable = true; }
+          });
+          if(!isCurrent()) return;
+          if(retryable && retries < 2){
+            scopeInstance.guardTimer = setTimeout(() => {
+              scopeInstance.guardTimer = null;
+              if(!isCurrent()) return;
+              if(!isScopedRealtimeRecoveryAllowed()) scopeInstance.resumeGuard = verifyLatest;
+              else verifyLatest();
+            }, ++retries === 1 ? 1800 : 6000);
+          }
           if(verifiedOrders.length && window.HaetsalOrderLiveQueue && typeof window.HaetsalOrderLiveQueue.receiveLiveOrderDocs === 'function'){
             window.HaetsalOrderLiveQueue.receiveLiveOrderDocs(verifiedOrders, '사용자 주문별 실시간 저장소', {
               statisticsScope,
@@ -65562,7 +65680,8 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
               fromCache:!!(docSnap.metadata && docSnap.metadata.fromCache)
             });
           }
-        });
+        };
+        verifyLatest();
       }, error => {
         if(scopeInstance && scopeInstance.released) return;
         const quotaBlocked = markFirestoreQuotaExceeded(error, 'user-live-order-listener-' + targetOrderId);
@@ -65652,7 +65771,20 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
     function scheduleScopedRealtimeStallCheck(entry){
       if(entry.recoveryTimer) clearTimeout(entry.recoveryTimer);
       entry.recoveryTimer = null;
-      if(entry.key !== 'live-order-query' || entry.recoveryChecked || !['starting','cached'].includes(entry.status)) return;
+      if(entry.key !== 'live-order-query'){
+        if(entry.status !== 'cached' || entry.recoveryChecked || !entry.lastHealthyAt) return;
+        entry.recoveryTimer = setTimeout(() => {
+          entry.recoveryTimer = null;
+          if(entry.released || scopedRealtimeSubscriptions.get(entry.key) !== entry || entry.status !== 'cached') return;
+          entry.recoveryChecked = true;
+          window.HaetsalConnection.scopeFailed(entry.key, 'cached');
+          if(!isScopedRealtimeRecoveryAllowed() || document.hidden) return;
+          if(Array.from(scopedRealtimeSubscriptions.values()).some(other =>
+            other.status === 'healthy' && other.lastHealthyAt > entry.statusSince)) restartCachedScope(entry);
+        }, Math.max(0, CONNECTION_WAIT_TIMEOUT_MS - (Date.now() - entry.statusSince)));
+        return;
+      }
+      if(entry.recoveryChecked || !['starting','cached'].includes(entry.status)) return;
       // A previously live dashboard can check the server early without replacing its listener.
       // Keep the original stall deadline and limit extra probes during network flapping.
       const now = Date.now();
@@ -65669,8 +65801,22 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
           entry.recoveryChecked = true;
         }
         tabletRuntimeDiagnostics.observeRealtimeState({ scope:entry.key, state:'stalled-confirmation-request', restartCount:Number((scopedRealtimeRetryStates.get(entry.key) || {}).attempt || 0) });
-        if(isScopedRealtimeRecoveryAllowed()) window.HaetsalConnection.recover('stalled-live-scope');
+        if(!isScopedRealtimeRecoveryAllowed() || document.hidden){
+          entry.recoveryDeferred = true;
+        }else{
+          entry.recoveryDeferred = false;
+          window.HaetsalConnection.recover('stalled-live-scope');
+        }
       }, Math.max(0, (early ? 3000 : CONNECTION_WAIT_TIMEOUT_MS) - (now - entry.statusSince)));
+    }
+
+    function restartCachedScope(entry){
+      if(entry.key === 'live-order-query' || entry.released || entry.status !== 'cached' || !entry.recoveryChecked
+        || scopedRealtimeSubscriptions.get(entry.key) !== entry || !isScopedRealtimeRecoveryAllowed()) return;
+      const prior = scopedRealtimeRetryStates.get(entry.key);
+      if(prior && (prior.timer || prior.exhausted || prior.terminal || prior.waiting)) return;
+      stopScopedRealtimeSubscription(entry.key, { preserveRetry:true });
+      scheduleScopedRealtimeSubscriptionRetry(entry.key, entry.label, { code:'unavailable' }, entry);
     }
 
     function resumeExhaustedScopedRealtimeSubscriptions(){
@@ -65725,6 +65871,8 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       }
       const recovered = entry.status !== 'healthy';
       entry.status = 'healthy';
+      entry.recoveryDeferred = false;
+      entry.transportUnconfirmed = false;
       entry.recoveryChecked = false;
       scheduleScopedRealtimeStallCheck(entry);
       entry.lastHealthyAt = Date.now();
@@ -65734,16 +65882,33 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
         restartCount:Number((scopedRealtimeRetryStates.get(key) || {}).attempt || 0)
       });
       clearScopedRealtimeRetryState(key);
-      window.HaetsalConnection.scopeHealthy(key, recovered);
-      // A real server event can arrive without an online event. Wake only a missing
-      // order listener parked offline, never a timed backoff or a terminal failure.
-      const waiting = scopedRealtimeRetryStates.get('live-order-query');
-      if(key !== 'live-order-query' && waiting && waiting.waiting && !waiting.timer
-        && !waiting.terminal && !waiting.exhausted && !scopedRealtimeSubscriptions.has('live-order-query')
-        && isScopedRealtimeRecoveryAllowed() && getRealtimeScopeState().operatorDashboard){
-        waiting.waiting = false;
-        waiting.ready = true;
-        syncScopedRealtimeSubscriptions();
+      if(!entry.guardUnverified) window.HaetsalConnection.scopeHealthy(key, recovered);
+      // A clean server response is also a wake signal when the browser missed 'online'.
+      // Resume only parked listeners. sync() recalculates the active role and wanted IDs.
+      if(!isScopedRealtimeRecoveryAllowed() || (typeof document !== 'undefined' && document.hidden)) return true;
+      let wake = false;
+      for(const [missingKey, retry] of scopedRealtimeRetryStates){
+        if(!retry.waiting || retry.timer || retry.terminal || retry.exhausted
+          || scopedRealtimeSubscriptions.has(missingKey)) continue;
+        if(missingKey === 'live-order-query' && !getRealtimeScopeState().operatorDashboard) continue;
+        retry.waiting = false;
+        retry.ready = true;
+        wake = true;
+      }
+      if(wake) syncScopedRealtimeSubscriptions();
+      for(const parked of scopedRealtimeSubscriptions.values()){
+        if(!parked.resumeGuard) continue;
+        const resume = parked.resumeGuard;
+        parked.resumeGuard = null;
+        resume();
+      }
+      for(const cached of scopedRealtimeSubscriptions.values()){
+        if(cached.key !== 'live-order-query' && cached.status === 'cached' && cached.recoveryChecked) restartCachedScope(cached);
+      }
+      const live = scopedRealtimeSubscriptions.get('live-order-query');
+      if(key !== 'live-order-query' && live && live.recoveryDeferred && getRealtimeScopeState().operatorDashboard){
+        live.recoveryDeferred = false;
+        window.HaetsalConnection.recover('stalled-live-scope');
       }
       return true;
     }
@@ -65871,6 +66036,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
         if(entry.released) return;
         entry.released = true;
         if(entry.recoveryTimer) clearTimeout(entry.recoveryTimer);
+        if(entry.guardTimer) clearTimeout(entry.guardTimer);
         if(scopedRealtimeSubscriptions.get(key) === entry) scopedRealtimeSubscriptions.delete(key);
         if(key === 'live-order-query' && !entry.preserveRetry) window.HaetsalConnection.scopeReleased(key);
         if(!entry.preserveRetry) clearScopedRealtimeRetryState(key);
@@ -66007,6 +66173,11 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
           terminal:false
         });
       });
+      if(manual === true){
+        for(const entry of scopedRealtimeSubscriptions.values()){
+          if(entry.key !== 'live-order-query' && entry.status === 'cached' && entry.recoveryChecked) restartCachedScope(entry);
+        }
+      }
       const synced = syncScopedRealtimeSubscriptions();
       if(liveOrderQueryGuardVerificationGeneration === guardVerificationGeneration){
         retryFailedOrderGuardVerifications();
@@ -66063,15 +66234,22 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
         return proof && proof.isCurrent() ? { scope:proof, uid:proof.uid, role:proof.role, businessDate:proof.businessDate, ready:proof.ready, error:proof.error } : null;
       },
       sync:syncScopedRealtimeSubscriptions,
+      noteOffline:() => {
+        const live = scopedRealtimeSubscriptions.get('live-order-query');
+        if(live){
+          live.transportUnconfirmed = true;
+          live.recoveryDeferred = true;
+        }
+      },
       authRecovered:resumeAuthenticatedScopedRealtimeSubscriptions,
       recoverySignal:resumeExhaustedScopedRealtimeSubscriptions,
       getRecoveryState:() => {
         const required = getRealtimeScopeState().operatorDashboard;
         const entry = scopedRealtimeSubscriptions.get('live-order-query');
         const retry = scopedRealtimeRetryStates.get('live-order-query');
-        const degraded = !!(required && (!entry || ['starting','cached'].includes(entry.status)));
+        const degraded = !!(required && (!entry || entry.transportUnconfirmed || entry.guardUnverified || ['starting','cached'].includes(entry.status)));
         const authenticationFailures = Array.from(scopedRealtimeRetryStates.values()).filter(retry => /^(unauthenticated|firestore\/unauthenticated)$/.test(retry.lastErrorCode));
-        return { required, exhausted:!!(required && retry && retry.exhausted && !retry.terminal), healthy:required ? !!(entry && entry.status === 'healthy') : scopedRealtimeSubscriptions.size > 0 && Array.from(scopedRealtimeSubscriptions.values()).every(value => value.status === 'healthy'), degraded, confirmationDue:degraded && (!entry || entry.confirmedTokenGeneration !== operatorTokenGeneration || Date.now() - entry.statusSince >= CONNECTION_WAIT_TIMEOUT_MS), unauthenticated:authenticationFailures.length > 0, needsTokenRefresh:authenticationFailures.some(retry => retry.terminal && retry.authGeneration === operatorAuthGeneration && !(operatorTokenGeneration > retry.tokenGeneration)) };
+        return { required, exhausted:!!(required && retry && retry.exhausted && !retry.terminal), healthy:required ? !!(entry && !entry.guardUnverified && !entry.transportUnconfirmed && entry.status === 'healthy') : scopedRealtimeSubscriptions.size > 0 && Array.from(scopedRealtimeSubscriptions.values()).every(value => value.status === 'healthy'), degraded, confirmationDue:degraded && (!entry || entry.transportUnconfirmed || entry.guardUnverified || entry.confirmedTokenGeneration !== operatorTokenGeneration || Date.now() - entry.statusSince >= CONNECTION_WAIT_TIMEOUT_MS), unauthenticated:authenticationFailures.length > 0, needsTokenRefresh:authenticationFailures.some(retry => retry.terminal && retry.authGeneration === operatorAuthGeneration && !(operatorTokenGeneration > retry.tokenGeneration)) };
       },
       reconnect:() => runScopedRealtimeHealthCheck(true),
       confirmCurrent:async function(isCurrent, registerCleanup){
