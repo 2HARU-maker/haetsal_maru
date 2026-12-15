@@ -54,11 +54,23 @@ async function archives(){
  if(baseline)return;
  c.readCompletedOrderPayloadsFromLiveOrdersByDate=async()=>{throw Error('unavailable');};result=await c.readCompletedOrderPayloadsByDate(day);assert(result.partial);assert(result.errors.some(x=>x.message.includes('unavailable')));pass('thrown auxiliary query error also remains a failed/partial result');
  const state={completedFilterDate:day,archivedCompletedOrdersByDate:{[day]:[{id:'kept'}]},archivedCompletedOrdersStatusByDate:{}};
- const u=context({state,getTodayString:()=>day,isAdminUserSearchActiveForRemoteRender:()=>false,render(){},normalizeArchivedCompletedPayloadToOrder:x=>x,window:{HaetsalCompletedOrderDocs:{readByDate:async()=>({payloads:[],partial:true,errors:[{message:'denied'}]})}}});
+ const u=context({state,completedHistoryRefresh:null,getTodayString:()=>day,isAdminUserSearchActiveForRemoteRender:()=>false,render(){},normalizeArchivedCompletedPayloadToOrder:x=>x,window:{HaetsalCompletedOrderDocs:{readByDate:async()=>({payloads:[],partial:true,errors:[{message:'denied'}]})}}});
  vm.runInContext(fn('loadArchivedCompletedOrdersForDate'),u);let rows=await u.loadArchivedCompletedOrdersForDate(day);assert.equal(rows[0].id,'kept');assert.equal(state.archivedCompletedOrdersStatusByDate[day].state,'partial');
  u.window.HaetsalCompletedOrderDocs.readByDate=async()=>{throw Error('offline');};rows=await u.loadArchivedCompletedOrdersForDate(day);assert.equal(rows[0].id,'kept');assert.equal(state.archivedCompletedOrdersStatusByDate[day].state,'partial');
  state.archivedCompletedOrdersByDate={};await u.loadArchivedCompletedOrdersForDate(day);assert.equal(state.archivedCompletedOrdersStatusByDate[day].state,'error');
  u.window.HaetsalCompletedOrderDocs.readByDate=async()=>({payloads:[],partial:false,errors:[]});await u.loadArchivedCompletedOrdersForDate(day);assert.equal(state.archivedCompletedOrdersStatusByDate[day].state,'loaded');pass('loading/error/partial preserve verified rows; only confirmed empty result is loaded zero');
+}
+async function archiveOwner(){
+ if(baseline)return;
+ let session='a',resolve; const state={completedFilterDate:day,archivedCompletedOrdersByDate:{},archivedCompletedOrdersStatusByDate:{}};
+ const docs={readByDate:()=>new Promise(r=>{resolve=r})};
+ const u=context({state,completedHistoryRefresh:null,getTodayString:()=>day,isAdminUserSearchActiveForRemoteRender:()=>false,render(){},normalizeArchivedCompletedPayloadToOrder:x=>x,window:{HaetsalLiveOrderDocs:{getOperatorSessionKey:()=>session},HaetsalCompletedOrderDocs:docs}});
+ vm.runInContext(['loadArchivedCompletedOrdersForDate','getArchivedCompletedOrdersForSelectedDate','getArchivedCompletedOrdersStatusForSelectedDate'].map(fn).join('\n'),u);
+ const job=u.loadArchivedCompletedOrdersForDate(day);await Promise.resolve();session='b';resolve({payloads:[{id:'old'}]});await job;
+ assert(!state.archivedCompletedOrdersStatusByDate[day]);assert.equal(u.getArchivedCompletedOrdersForSelectedDate().length,0);
+ docs.readByDate=async()=>({payloads:[{id:'new'}]});await u.loadArchivedCompletedOrdersForDate(day);assert.equal(u.getArchivedCompletedOrdersForSelectedDate()[0].id,'new');
+ session='c';assert.equal(u.getArchivedCompletedOrdersForSelectedDate().length,0);assert.equal(u.getArchivedCompletedOrdersStatusForSelectedDate().state,'idle');
+ docs.readByDate=async()=>({payloads:[],partial:true});await u.loadArchivedCompletedOrdersForDate(day);assert.equal(u.getArchivedCompletedOrdersForSelectedDate().length,0);pass('archive ownership changes discard old rows and release pending status');
 }
 async function transaction(){
  if(baseline)return;
@@ -101,4 +113,4 @@ async function legacyReopen(){
  const clientTime='2026-12-10T00:00:00Z';order={id:'clock-reopen',businessDate:day,status:'PICKUP_DONE',productionCycle:1,statusRevision:2,stageRevision:2,quantity:3,items:[{menuName:'B',quantity:3}],processedAt:clientTime,processedAtServer:{seconds:Date.parse(at)/1000,nanoseconds:0},stageCompletions:[{productionCycle:1,stage:'PRODUCTION',completedAt:clientTime,orderSnapshot:{quantity:1}}]};
  await c.reopenLiveOrderByTransaction({orderId:order.id,reopenWorkStage:'PRODUCTION_WAITING',actor:'synthetic'});assert.equal(c.getCompletedHistoryTimeValue(order.stageCompletions[0].completedAt),Date.parse(at));assert.equal(order.stageCompletions[0].originalRecordedAt,clientTime);assert.equal(order.stageCompletions[0].orderSnapshot.quantity,3);assert.equal(c.getCompletedHistoryTimeValue(c.getCompletedHistoryOrders([order],day)[0].historyTimestamp),Date.parse(at));pass('reopening persists resolved terminal server time and final snapshot while preserving the original recorded clock');
 }
-(async()=>{stages();await archives();await transaction();await legacyReopen();await historicalCaller();console.log(JSON.stringify({scope:'actual source functions and synthetic dependencies; not SDK/browser evidence',baseline,tests:results.length,results},null,2));})().catch(error=>{console.error(error);process.exitCode=1;});
+(async()=>{stages();await archives();await archiveOwner();await transaction();await legacyReopen();await historicalCaller();console.log(JSON.stringify({scope:'actual source functions and synthetic dependencies; not SDK/browser evidence',baseline,tests:results.length,results},null,2));})().catch(error=>{console.error(error);process.exitCode=1;});
