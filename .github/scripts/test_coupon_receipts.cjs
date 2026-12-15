@@ -119,7 +119,7 @@ function setup(){
  });
  await test('newer shared wallet survives an older order user mirror without changing legacy local protection',()=>{
   const c=vm.createContext({OMIT_COUPON_FIELDS_FLAG:'synthetic-omit',str:v=>String(v||''),num:v=>Number(v||0),toSharedUser:v=>({...v}),normalizeSharedUserPreservingCouponPresence:v=>({...v}),findMatchingUser:(list,u)=>list.find(v=>v.id===u.id),normalizePersonalTumblers:v=>v||[]});
-  for(const n of ['getCouponMode','hasOwnRecordField','copyCouponFields','applyCouponFields','preserveOrderDefaultLocationsFromLocal','preserveCouponFieldsFromSource']){const a=source.indexOf('  function '+n+'('),b=source.indexOf('\n  }',a)+4;assert(a>=0&&b>a,n);vm.runInContext(source.slice(a,b),c);}
+  for(const n of ['getCouponMode','hasOwnRecordField','copyCouponFields','applyCouponFields','timestampMs','shouldApplyProfileRecord','preserveOrderDefaultLocationsFromLocal','preserveCouponFieldsFromSource']){const a=source.indexOf('  function '+n+'('),b=source.indexOf('\n  }',a)+4;assert(a>=0&&b>a,n);vm.runInContext(source.slice(a,b),c);}
   const merge=(remote,local)=>c.preserveOrderDefaultLocationsFromLocal([remote],[local],{couponMode:'preserve-local'})[0];
   const local={id:'A',coupons:1000,couponBalanceVersion:0,defaultLocation:'원래 장소',personalTumblers:[{id:'cup-A'}]};
   const fresh=merge({id:'A',coupons:1030,couponBalanceVersion:1,couponsUpdatedAt:'2026-12-09T12:20:11Z'},local);

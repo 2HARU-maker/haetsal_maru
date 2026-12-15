@@ -381,7 +381,7 @@ function viewportFixture(options = {}) {
   const body = { tagName: 'BODY' };
   const document = { body, activeElement: null };
   let focuses = 0, renders = 0, after = false;
-  const button = () => ({ tagName: 'BUTTON', disabled: false, getAttribute: name => attributes[name] ?? null, focus: function () { focuses++; document.activeElement = this; } });
+  const button = () => ({ tagName: 'BUTTON', disabled: false, closest: () => null, getAttribute: name => attributes[name] ?? null, focus: function () { focuses++; document.activeElement = this; } });
   const previousButton = button(), nextButton = button();
   const previousList = { scrollTop: 280, scrollLeft: 7 };
   const nextList = { scrollTop: 0, scrollLeft: 0 };
@@ -447,7 +447,7 @@ test('inserted earlier rows retain the visible focused record even past the old 
   context.document = document;
   context.modalRoot = { querySelector: () => current.list };
   context.getOrderById = () => null;
-  context.getCombinedHistory = () => { historyReads++; return newIds.map(id => ({ id })); };
+  context.getUnifiedAdminHistory = () => { historyReads++; return newIds.map(id => ({ id })); };
   context.render = () => { const reused=context.getCombinedHistoryForRender('synthetic-user'); assert.equal(reused.length,newIds.length); current = surface(newIds.slice(0, state.ownHistoryVisibleCount), 0); document.activeElement = body; };
   context.ownHistoryPageState=null;context.getOwnHistoryVisibleRows(oldIds.map(id=>({id})),'synthetic-user');
   context.renderCouponHistoryPreservingViewport();
@@ -474,7 +474,7 @@ test('offscreen keyboard focus stays present without becoming the visible row an
   }
   current=surface(oldIds);document.activeElement=current.button;
   context.document=document;context.window={firebaseAuthUser:{uid:'auth-one'}};context.modalRoot={querySelector:()=>current.list};context.getOrderById=()=>null;
-  context.getCombinedHistory=()=>newIds.map(id=>({id}));context.render=()=>{current=surface(newIds.slice(0,state.ownHistoryVisibleCount));document.activeElement=body;};
+  context.getUnifiedAdminHistory = ()=>newIds.map(id=>({id}));context.render=()=>{current=surface(newIds.slice(0,state.ownHistoryVisibleCount));document.activeElement=body;};
   context.ownHistoryPageState=null;context.getOwnHistoryVisibleRows(oldIds.map(id=>({id})),'synthetic-user');
   context.renderCouponHistoryPreservingViewport();
   assert.equal(current.list.scrollTop,0);assert.equal(current.rows[0].getAttribute('data-own-history-id'),'row-0');assert.equal(current.rows[0].getBoundingClientRect().top,100);
@@ -494,7 +494,7 @@ test('outer modal scrolling anchors a visible row even when the inner list canno
   }
   current=surface(oldIds,200);const original=current.rows[3].getBoundingClientRect().top;
   context.document=document;context.window={innerHeight:200,firebaseAuthUser:{uid:'auth-one'}};context.modalRoot={querySelector:()=>current.list};context.getOrderById=()=>null;
-  context.getCombinedHistory=()=>{reads++;return newIds.map(id=>({id}));};context.render=()=>{assert.equal(context.getCombinedHistoryForRender('synthetic-user').length,12);current=surface(newIds.slice(0,state.ownHistoryVisibleCount),0);};
+  context.getUnifiedAdminHistory = ()=>{reads++;return newIds.map(id=>({id}));};context.render=()=>{assert.equal(context.getCombinedHistoryForRender('synthetic-user').length,12);current=surface(newIds.slice(0,state.ownHistoryVisibleCount),0);};
   context.ownHistoryPageState=null;context.getOwnHistoryVisibleRows(oldIds.map(id=>({id})),'synthetic-user');
   context.renderCouponHistoryPreservingViewport();
   assert.equal(current.rows.find(row=>row.getAttribute('data-own-history-id')==='row-3').getBoundingClientRect().top,original);
@@ -522,7 +522,7 @@ function boundedHistoryFixture(oldRecords,focusedId='row-17'){
   context.getOwnHistoryVisibleRows(records,'synthetic-user');
   current=surface(oldRecords.slice(0,20),focusedId==='row-0'?0:560);document.activeElement=current.button||body;
   context.modalRoot={querySelector:()=>current.list};context.getOrderById=()=>null;
-  context.getCombinedHistory=()=>{reads++;return records;};
+  context.getUnifiedAdminHistory = ()=>{reads++;return records;};
   context.render=()=>{const shown=context.getOwnHistoryVisibleRows(context.getCombinedHistoryForRender('synthetic-user'),'synthetic-user');current=surface(shown,0);document.activeElement=body;};
   return {get current(){return current;},get document(){return document;},apply(next){records=next;reads=0;context.renderCouponHistoryPreservingViewport();assert.equal(reads,1);assert.equal(context.couponHistoryRenderSnapshot,null);return current;},more(){state.ownHistoryVisibleCount+=15;context.getOwnHistoryPage('synthetic-user').requestedCount=state.ownHistoryVisibleCount;return this.apply(records);}};
 }
@@ -621,3 +621,15 @@ test('equivalent Timestamp epoch fields retain the true receipt day across submi
 });
 
 console.log(JSON.stringify({ status: 'PASS', tests: passed, scope: 'actual product date/merge/combined-history and viewport functions; financial dependencies are fixed fixtures', SDK: 0 }));
+
+{
+  const c=vm.createContext({normalizeCouponHistoryType:String,normalizeCouponHistoryRecord:r=>({...r}),hasCouponHistoryNumericValue:v=>Number.isFinite(v),getCouponHistorySortTime:()=>1,getHistoryTimeInfo:()=>({timestamp:0,historyDateOnly:''}),compareCombinedHistoryItemsByTimeDesc:()=>0});
+  vm.runInContext(['buildCouponHistoryFromAuditLogs','buildUnifiedAdminTimeline'].map(extract).join('\n'),c);
+  const audit=n=>({action:'ORDER_EDITED',orderId:'o',userId:'u',id:'audit-'+n,orderEditOperationId:'edit-'+n,diffCouponCost:1});
+  const row=n=>({id:'ledger-'+n,orderId:'o',userId:'u',type:'COUPON_ORDER_EDIT',sourceLogId:'edit-'+n,delta:-1,remainingCoupons:10-n});
+  const logs=c.buildCouponHistoryFromAuditLogs([audit(1),audit(2),audit(3)]);
+  const rows=c.buildUnifiedAdminTimeline([],logs.concat([row(1),row(2)]),[],'u');
+  assert.equal(rows.length,3);assert.equal(rows.filter(r=>r.remainingCoupons!=null).length,2);
+  assert(source.includes("addAuditLog('ORDER_EDITED', {\n          orderEditOperationId,"));
+  console.log('PASS one adjustment per linked operation, independent edits preserved');
+}
