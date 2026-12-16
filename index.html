@@ -11526,8 +11526,8 @@ window.HaetsalFullscreen = (function(){
 </script>
 <script>
 window.HaetsalRuntimeGuard = (function(){
-  const APP_BUILD_NUMBER = 202612170100;
-  const APP_BUILD_LABEL = '20261217_0100';
+  const APP_BUILD_NUMBER = 202612170110;
+  const APP_BUILD_LABEL = '20261217_0110';
   const WRITE_SCHEMA_VERSION = 5;
   const IDLE_LIMIT_MS = 3 * 60 * 60 * 1000;
   const ACTIVITY_KEY = 'haetsalmaru_last_activity_at_v1';
@@ -32892,7 +32892,10 @@ body.mobile-tablet-device .pos-keyboard-btn{
         status: order.status,
         deliveryType: order.deliveryType || 'PICKUP'
       });
-      saveData({ reason:'order-created-coupon-preserve', allowFullBackup:false });
+      // commitReservedOrder has confirmed this live order and its coupon event.
+      // Keep local recovery and profile persistence, but do not replay the live
+      // queue over a station that may already be advancing the order.
+      saveData({ reason:'order-created-coupon-preserve', allowFullBackup:false, skipLiveOrderPersistence:true });
       if(window.TumblerModule){
         try{
           if(typeof window.TumblerModule.refreshFromShared === 'function') window.TumblerModule.refreshFromShared();
