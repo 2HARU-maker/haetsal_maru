@@ -11526,8 +11526,8 @@ window.HaetsalFullscreen = (function(){
 </script>
 <script>
 window.HaetsalRuntimeGuard = (function(){
-  const APP_BUILD_NUMBER = 202612170030;
-  const APP_BUILD_LABEL = '20261217_0030';
+  const APP_BUILD_NUMBER = 202612170100;
+  const APP_BUILD_LABEL = '20261217_0100';
   const WRITE_SCHEMA_VERSION = 5;
   const IDLE_LIMIT_MS = 3 * 60 * 60 * 1000;
   const ACTIVITY_KEY = 'haetsalmaru_last_activity_at_v1';
@@ -13347,7 +13347,8 @@ window.HaetsalSharedStore = (function(){
       };
     }
 
-    function readArchivedOrderMarksLocalMap(){
+    function readArchivedOrderMarksLocalMap(guards){
+      if(guards && guards.archived) return guards.archived;
       try{
         if(!window.localStorage) return {};
         const raw = window.localStorage.getItem(ORDER_ARCHIVE_MARKS_LOCAL_KEY);
@@ -13358,6 +13359,7 @@ window.HaetsalSharedStore = (function(){
           const mark = normalizeArchivedOrderMark(parsed[key]);
           if(mark) result[mark.orderId] = mark;
         });
+        if(guards) guards.archived = result;
         return result;
       }catch(error){
         console.warn('완료 주문 정리 마커 읽기 실패', error);
@@ -13381,10 +13383,10 @@ window.HaetsalSharedStore = (function(){
       return normalized;
     }
 
-    function getArchivedOrderMark(orderId){
+    function getArchivedOrderMark(orderId, guards){
       const id = String(orderId || '').trim();
       if(!id) return null;
-      const map = readArchivedOrderMarksLocalMap();
+      const map = readArchivedOrderMarksLocalMap(guards);
       return normalizeArchivedOrderMark(map[id]);
     }
 
@@ -18867,12 +18869,14 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
       return normalized;
     }
 
-    function readClosedOrderLiveGuardMap(){
+    function readClosedOrderLiveGuardMap(guards){
+      if(guards && guards.closed) return guards.closed;
       try{
         if(!window.localStorage) return {};
         const raw = window.localStorage.getItem(ORDER_CLOSED_LIVE_GUARD_LOCAL_KEY);
-        if(!raw) return {};
-        return normalizeClosedOrderLiveGuardMap(JSON.parse(raw));
+        const result = raw ? normalizeClosedOrderLiveGuardMap(JSON.parse(raw)) : {};
+        if(guards) guards.closed = result;
+        return result;
       }catch(error){
         console.warn('완료 주문 되살림 방지 기록 읽기 실패', error);
         return {};
@@ -19070,10 +19074,13 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
     }
 
     function filterOrdersByClosedLiveGuards(orders){
+      // Only share successful reads within this synchronous filter. Every new
+      // snapshot or retry gets fresh guards, including changes from other tabs.
+      const guards = {};
       return (Array.isArray(orders) ? orders : []).filter(order => {
         if(!order || typeof order !== 'object') return false;
         if(isOrderClosedStatus(order)) return true;
-        return !isDetachedCarryoverOrder(order) && !shouldRejectOpenOrderByClosedLiveGuard(order) && !shouldRejectOpenOrderByRevivedGuard(order) && !hasCompletedProductionTraceWithoutReopen(order);
+        return !isDetachedCarryoverOrder(order) && !shouldRejectOpenOrderByClosedLiveGuard(order, guards) && !shouldRejectOpenOrderByRevivedGuard(order, guards) && !hasCompletedProductionTraceWithoutReopen(order);
       });
     }
 
@@ -19172,11 +19179,14 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
       return normalized;
     }
 
-    function readRevivedOrderGuardMap(){
+    function readRevivedOrderGuardMap(guards){
+      if(guards && guards.revived) return guards.revived;
       try{
         if(!window.localStorage) return {};
         const raw = window.localStorage.getItem(ORDER_REVIVED_GUARD_LOCAL_KEY);
-        return raw ? normalizeRevivedOrderGuardMap(JSON.parse(raw)) : {};
+        const result = raw ? normalizeRevivedOrderGuardMap(JSON.parse(raw)) : {};
+        if(guards) guards.revived = result;
+        return result;
       }catch(error){
         console.warn('revived order guard read failed', error);
         return {};
@@ -19317,11 +19327,11 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
       }, Promise.resolve({ completed:true, count:0 }));
     }
 
-    function shouldRejectOpenOrderByRevivedGuard(order){
+    function shouldRejectOpenOrderByRevivedGuard(order, guards){
       if(!order || typeof order !== 'object' || isOrderClosedStatus(order)) return false;
       const orderId = String(order.id || '').trim();
       if(!orderId) return false;
-      const mark = readRevivedOrderGuardMap()[orderId];
+      const mark = readRevivedOrderGuardMap(guards)[orderId];
       if(!mark) return false;
       const guardTime = Number(mark.statusTime || 0);
       if(hasExplicitReopenAfterClosedLiveGuard(order, guardTime)) return false;
@@ -19705,13 +19715,13 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
       return !!(reopenedTime && Number(guardTime || 0) && reopenedTime > Number(guardTime || 0));
     }
 
-    function shouldRejectOpenOrderByClosedLiveGuard(remoteOrder){
+    function shouldRejectOpenOrderByClosedLiveGuard(remoteOrder, guards){
       if(!remoteOrder || typeof remoteOrder !== 'object') return false;
       if(isOrderClosedStatus(remoteOrder)) return false;
       const orderId = String(remoteOrder.id || '').trim();
       if(!orderId) return false;
-      if((orderArchiveBlockedOrderIds && orderArchiveBlockedOrderIds.has(orderId)) || getArchivedOrderMark(orderId)) return true;
-      const mark = readClosedOrderLiveGuardMap()[orderId];
+      if((orderArchiveBlockedOrderIds && orderArchiveBlockedOrderIds.has(orderId)) || getArchivedOrderMark(orderId, guards)) return true;
+      const mark = readClosedOrderLiveGuardMap(guards)[orderId];
       if(!mark) return false;
       const guardTime = Number(mark.statusTime || 0);
       if(hasExplicitReopenAfterClosedLiveGuard(remoteOrder, guardTime)){
@@ -23544,7 +23554,7 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
 
     function repairDuplicateOrderSequences(orders){
       const list = Array.isArray(orders) ? orders.filter(order => order && typeof order === 'object') : [];
-      if(!list.length) return false;
+      if(!list.length || list.every(isFirestoreSequenceAllocatedOrder)) return false;
       let changed = false;
       const byDate = new Map();
       list.forEach((order, index) => {
