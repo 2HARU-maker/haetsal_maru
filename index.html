@@ -11526,8 +11526,8 @@ window.HaetsalFullscreen = (function(){
 </script>
 <script>
 window.HaetsalRuntimeGuard = (function(){
-  const APP_BUILD_NUMBER = 202612150116;
-  const APP_BUILD_LABEL = '20261215_0116';
+  const APP_BUILD_NUMBER = 202612170030;
+  const APP_BUILD_LABEL = '20261217_0030';
   const WRITE_SCHEMA_VERSION = 5;
   const IDLE_LIMIT_MS = 3 * 60 * 60 * 1000;
   const ACTIVITY_KEY = 'haetsalmaru_last_activity_at_v1';
@@ -34791,7 +34791,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
       }
     }
 
-    async function handleCancelOrder(orderId, userId, qty, reason){
+    async function handleCancelOrder(orderId, userId, qty, reason, historyKey){
       const requestKey = String(orderId || '');
       if(cancelledRequestInFlight.has(requestKey)) return;
       cancelledRequestInFlight.add(requestKey);
@@ -34816,8 +34816,17 @@ body.mobile-tablet-device .pos-keyboard-btn{
         showMessage('사용자를 찾을 수 없습니다.');
         return;
       }
+      const ownReceipt = state.currentView === 'ORDER_COMPLETE' && state.currentOrderId === order.id
+        && !!state.clientSessionId && order.createdClientSessionId === state.clientSessionId
+        && state.completeOrderOwnerUserId === order.userId && !isOrderClosedStatus(order);
+      const actor = historyKey ? await readyDeliveryActor(order.id) : '';
       const couponBalancePrepared = await prepareCouponBalanceMutation(user, '주문 취소');
       if(!couponBalancePrepared) return;
+      if(historyKey && (!actor || historyKey !== readyDeliveryCancellationKey(order)
+        || historyKey !== readyDeliveryCancellationKey(getOrderById(orderId)))){
+        showMessage('주문이나 권한이 변경되었습니다. 최신 주문을 확인해주세요.');
+        return;
+      }
       const refundQty = Number(getOrderCouponCost(order) || 0);
       const cancelledAt = new Date().toISOString();
       const cancellationIntentId = `${String(order.id || '')}_${normalizeOrderProductionCycle(order.productionCycle)}_${normalizeOrderStatusRevision(order.statusRevision)}`;
@@ -34858,6 +34867,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
       order.refundHistorySource = String(preparedRefundHistoryRecord && preparedRefundHistoryRecord.source || 'order-cancelled');
       const cancellationOptions = {
         couponMutation:{
+          ...(historyKey ? { readyDelivery:actor, readyStatus:originalOrder.status } : ownReceipt ? { receiptSession:state.clientSessionId } : {}),
           userId:String(user.id || ''),
           expectedCoupons:Number(couponBalancePrepared.currentCoupons || 0),
           expectedCouponsUpdatedAt:String(couponBalancePrepared.expectedCouponsUpdatedAt || ''),
@@ -34960,8 +34970,70 @@ body.mobile-tablet-device .pos-keyboard-btn{
       }
     }
 
-    function openCancelOrderModal(orderId){
+    let readyDeliverySession = null, readyDeliveryGeneration = 0;
+    function getReadyDeliverySession(){
+      return window.HaetsalLiveOrderDocs?.getOperatorSessionKey?.() || '';
+    }
+
+    async function readyDeliveryActor(orderId){
+      const session = getReadyDeliverySession();
+      if(!session || !window.crypto?.subtle) return '';
+      // Keep the operator UID out of markup and pending intents. Recheck the
+      // verified session after hashing and on each transaction attempt.
+      const bytes = new TextEncoder().encode(JSON.stringify([orderId,session.slice(0,session.lastIndexOf(':')),state.appRole]));
+      const digest = await window.crypto.subtle.digest('SHA-256', bytes);
+      return session === getReadyDeliverySession() ? Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2,'0')).join('') : '';
+    }
+
+    function readyDeliveryCancellationKey(order){
+      if(!order || !isDashboardView() || state.dashboardTab !== 'ORDERS' || !isStaff()) return '';
+      if(state.appRole === 'ADMIN' ? !isFirebaseAdminVerified() : !isFirebaseManagerVerified()) return '';
+      const session = getReadyDeliverySession();
+      if(!session || !shouldIncludeOrderInCurrentDayProductionQueue(order) || order.isArchivedCompletedView || order.isEmergencyCompactOrder
+        || order.deliveryType !== 'DELIVERY' || getOrderWorkStage(order) !== 'DELIVERY_WAITING'
+        || order.isOpen === false || order.completionCommitted || isOrderClosedStatus(order)
+        || !hasConfirmedDeliveryProductionCompletion(order) || !order.userId
+        || isProductionCompletionInteractionBusy(order.id) || order.completionRequestStatus) return '';
+      const cycle = Number(order.productionCycle);
+      if(!Number.isSafeInteger(cycle) || cycle < 1 || !getConfirmedOrderStageCompletions(order)
+        .some(item => item.stage === 'PRODUCTION' && item.productionCycle === cycle && item.cycleKnown !== false)) return '';
+      if(session !== readyDeliverySession){
+        readyDeliverySession = session;
+        readyDeliveryGeneration++;
+      }
+      return JSON.stringify([readyDeliveryGeneration,state.appRole,order.id,order.userId,cycle,order.status,
+        normalizeOrderStatusRevision(order.statusRevision),normalizeOrderStageRevision(order.stageRevision),
+        order.orderEditOperationId || '',order.editedAt || '',getOrderCouponCost(order)]);
+    }
+
+    function renderReadyDeliveryCancellation(row){
+      if(row.isArchivedCompletedView || row.isEmergencyCompactOrder || !isCompletedHistoryCurrentCycle(row)
+        || !row.historyStages?.some(item => item.stage === 'PRODUCTION' && item.productionCycle === row.historyCycle)) return '';
+      const order = getOrderById(row.id);
+      if(!order || Number(order.productionCycle) !== row.historyCycle) return '';
+      const key = readyDeliveryCancellationKey(order);
+      if(!key) return '';
+      return '<button type="button" class="btn btn-outline" style="padding:10px 12px;min-height:44px;font-size:max(12px,.875rem)" data-action="cancel-ready-delivery" data-order-id="'+escapeHtml(order.id)+'" data-cancel-key="'+escapeHtml(key)+'">주문 취소</button>';
+    }
+
+    function submitCheckedCancellation(order, reason){
+      if(!state.showCancelOrderModal || !order || order.id !== state.cancelOrderTargetId) return;
+      if((state.cancelHistoryKey || null) !== (readyDeliveryCancellationKey(order) || null)){
+        state.showCancelOrderModal = false;
+        state.cancelOrderTargetId = null;
+        state.cancelOrderReason = '';
+        state.cancelHistoryKey = null;
+        render();
+        showMessage('주문이나 권한이 변경되었습니다. 최신 주문을 확인해주세요.');
+        return;
+      }
+      return handleCancelOrder(order.id, order.userId, getOrderTotalQuantity(order), reason, state.cancelHistoryKey);
+    }
+
+
+    function openCancelOrderModal(orderId, historyKey){
       const order = getOrderById(orderId);
+      state.cancelHistoryKey = historyKey || readyDeliveryCancellationKey(order) || null;
       if(!order){ showMessage('주문을 찾을 수 없습니다.'); return; }
       state.showCancelOrderModal = true;
       state.cancelOrderTargetId = orderId;
@@ -34988,7 +35060,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
       }
 
       state.cancelOrderReason = finalReason;
-      handleCancelOrder(order.id, order.userId, getOrderTotalQuantity(order), finalReason);
+      submitCheckedCancellation(order, finalReason);
     }
 
     function cloneOrderItemsForEdit(order){
@@ -44193,6 +44265,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
                               ${order.isArchivedCompletedView ? `<div class="status-chip blue">보관 내역</div>` : ''}
                               <div class="done-badge">${order.historyQuantityUnavailable ? '잔수 미확인' : `${Number(getOrderTotalQuantity(order) || 0)}잔`}</div>
                               ${order.isArchivedCompletedView || !isCompletedHistoryCurrentCycle(order) || !shouldShowDeliveryCompleteCancelButton(order) ? '' : `<button class="btn btn-outline" style="padding:10px 12px;font-size:12px" data-action="delivery-record-complete-cancel" data-order-id="${order.id}">배달완료 취소</button>`}
+                              ${renderReadyDeliveryCancellation(order)}
                               ${order.isArchivedCompletedView || !isOrderClosedStatus(order) || !isCompletedHistoryCurrentCycle(order) ? '' : `<button class="btn btn-outline" style="padding:10px 12px;font-size:12px" data-action="uncomplete-order" data-order-id="${order.id}">↩ 완료 취소</button>`}
                             </div>
                           </div>
@@ -45950,6 +46023,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
           ${!order ? `<div class="center muted" style="padding:30px 10px">주문을 찾을 수 없습니다.</div>` : `
             <div class="help-note" style="margin-bottom:12px">주문을 취소하면 쿠폰이 반환되고, 처리 완료 내역에 <strong style="color:#be123c">취소완료</strong>로 남습니다.</div>
             <div class="field"><label>주문 정보</label><div class="input" style="background:#fff">#${Number(order.seq || 0)} · ${escapeHtml(order.userNameDisplay || order.userName)} (${escapeHtml(order.userDept || '소속없음')}) · ${Number(getOrderTotalQuantity(order) || 0)}잔</div></div>
+            ${state.cancelHistoryKey ? `<div class="field"><label>현재 주문 · 환불 ${Number(getOrderCouponCost(order))}장</label>${renderOrderItemLines(order)}</div>` : ''}
             <div class="field">
               <label>빠른 취소 사유</label>
               <div class="quick-cancel-reasons">
@@ -48589,6 +48663,11 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
         if(item) handleCancelOrder(item.orderId, item.order.userId, item.order.quantity, item.order.cancelReason || '');
         else render();
       }
+      else if(action === 'cancel-ready-delivery'){
+        const key = readyDeliveryCancellationKey(getOrderById(btn.dataset.orderId));
+        if(!key || key !== btn.dataset.cancelKey){ showMessage('주문이 변경되었습니다. 최신 주문을 확인해주세요.'); return; }
+        openCancelOrderModal(btn.dataset.orderId, key);
+      }
       else if(action === 'cancel-order'){
         openCancelOrderModal(btn.dataset.orderId);
       }
@@ -48616,7 +48695,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
           showMessage('취소 사유를 선택해주세요.');
           return;
         }
-        handleCancelOrder(order.id, order.userId, getOrderTotalQuantity(order), quickReason);
+        submitCheckedCancellation(order, quickReason);
       }
       else if(action === 'process-tumbler-cancel-check'){
         processOrderTumblerCancelCheck(btn.dataset.orderId);
@@ -49243,6 +49322,20 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
     };
 
     window.OrderModule = {
+      async canCancelReadyDelivery(order, mutation, intent){
+        if(mutation.readyDelivery){
+          const actor = await readyDeliveryActor(order.id);
+          return !!actor && actor === mutation.readyDelivery && order.status === mutation.readyStatus
+            && !!readyDeliveryCancellationKey(order);
+        }
+        // Old pending receipts already recorded both client IDs. Verify the
+        // original click against the authoritative creator, not a later tab.
+        return !!order.createdClientSessionId && intent.cancelReason === '사용자 본인 취소'
+          && intent.cancelledClientSessionId === order.createdClientSessionId
+          && intent.createdClientSessionId === order.createdClientSessionId
+          && (!mutation.receiptSession || mutation.receiptSession === order.createdClientSessionId)
+          && !isOrderClosedStatus(order);
+      },
     clearUserMessagesForSessionChange,
       getHistoryTimeInfoForOrder:getOrderHistoryTimeInfo,
       getConfirmedStageCompletions:getConfirmedOrderStageCompletions,
@@ -55979,6 +56072,21 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
         || String(existingOrder.orderEditOperationId || '') !== String(requestedOrder.orderEditOperationId || '')
         || getOrderEditCouponCost(existingOrder) !== Number(requestedOrder.refundQuantity)){
         return { saved:false, status:'order-changed', needsCheck:true, rejectionConfirmed:!!(couponSnapshot && !couponSnapshot.exists()), order:existingOrder };
+      }
+      // Check the authoritative order again on every transaction attempt. A
+      // confirmed replay above only reads the original result.
+      const readyDelivery = existingOrder.deliveryType === 'DELIVERY' && existingOrder.workStage === 'DELIVERY_WAITING'
+        && (existingOrder.productionCompleted === true || !!existingOrder.productionCompletedAt);
+      if(couponMutation && (readyDelivery || couponMutation.readyDelivery)){
+        if(!readyDelivery || existingOrder.id !== orderId || existingOrder.userId !== couponMutation.userId
+          || (couponMutation.readyDelivery && existingOrder.status !== couponMutation.readyStatus)){
+          return { saved:false, status:'ready-delivery-changed', needsCheck:true,
+            rejectionConfirmed:!!(couponSnapshot && !couponSnapshot.exists()), order:existingOrder };
+        }
+        if(!(await window.OrderModule?.canCancelReadyDelivery?.(existingOrder, couponMutation, requestedOrder))){
+          // A different operator or an unavailable session cannot settle the original intent.
+          return { saved:false, status:'ready-delivery-session', needsCheck:true, rejectionConfirmed:false, order:existingOrder };
+        }
       }
       if(couponSnapshot && couponSnapshot.exists()) throw new Error('주문 취소 전 동일한 쿠폰 환불 기록이 이미 존재합니다.');
       let couponPrepared = null;
