@@ -49666,6 +49666,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
             const {button,context}=pendingProfileAccess;
             pendingProfileAccess=null;state.showUserPwModal=false;state.targetUserPwId=null;state.userPwInput='';
             modalRoot.innerHTML=renderModals();
+            if(button?.closest?.(".winter-receipt") && state.currentView === "ORDER_COMPLETE") setupAutoReturn();
             if(context===ownSettingsContextKey()&&getOwnSettingsTargetUser()?.id===targetUser.id){
               rememberProfileAccess(targetUser);
               if(button.isConnected)button.click();
