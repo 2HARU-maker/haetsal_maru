@@ -12195,8 +12195,8 @@ window.HaetsalFullscreen = (function(){
 </script>
 <script>
 window.HaetsalRuntimeGuard = (function(){
-  const APP_BUILD_NUMBER = 202612180120;
-  const APP_BUILD_LABEL = '20261218_0120';
+  const APP_BUILD_NUMBER = 202612180130;
+  const APP_BUILD_LABEL = '20261218_0130';
   const WRITE_SCHEMA_VERSION = 5;
   const IDLE_LIMIT_MS = 3 * 60 * 60 * 1000;
   const realtimeUnsubscribers = new Set();
@@ -14725,7 +14725,7 @@ window.HaetsalSharedStore = (function(){
       if(footer)footer.hidden=browsing;
     }
     // V1 uses the catalogue name as the key. These are illustrations only.
-    function winterMenuPicture(name){
+    function winterMenuPicture(name,group){
       const key=normalizeOrderMenuSearchText(name);
       let icon='';
       if(key==='아메리카노')icon='ico-coffee';
@@ -14740,7 +14740,7 @@ window.HaetsalSharedStore = (function(){
       else if(key==='유자민트티')icon='ico-tea';
       else if(key==='딸기스무디')icon='ico-smoothie';
       else if(key==='카페라떼')icon='ico-latte';
-      if(!icon)return '';
+      if(!icon)icon=winterCategoryIcon(group);
       const glass=icon.startsWith('glass-');
       return '<span class="drink-picture '+icon+'" aria-hidden="true">'+winterIcon(glass?'drink-glass':icon)+'</span>';
     }
@@ -14841,7 +14841,7 @@ window.HaetsalSharedStore = (function(){
       }
     }
     function renderWinterMenuRow(item,index,favorites,picture=false){
-      const thumb=picture?winterMenuPicture(item.name):'';
+      const thumb=picture?winterMenuPicture(item.name,item.group):'';
       const name=String(item.name||''),sold=getMenuStatusValue(item)!=='ACTIVE',starred=favorites.includes(name);
       return `<div class="w3-dish winter-menu-row"><button type="button" class="order-menu-suggestion-btn ${sold?'soldout':''}" ${getOrderMenuSuggestionDirectAttrs()} data-action="${sold?'select-soldout-order-menu':'select-order-menu'}" data-index="${index}" data-menu-name="${escapeHtml(name)}">${thumb?'<span class="drink-label">'+thumb:''}<span>${escapeHtml(winterMenuDisplayName(name))}${sold?' <small>품절</small>':''}</span>${thumb?'</span>':''}</button><button type="button" class="w3-star winter-star" data-action="winter-favorite" data-index="${index}" data-menu-name="${escapeHtml(name)}" aria-label="${escapeHtml(winterMenuDisplayName(name))} 즐겨찾기 ${starred?'해제':'추가'}" aria-pressed="${starred}">${starred?'★':'☆'}</button></div>`;
     }
