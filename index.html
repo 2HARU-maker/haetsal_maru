@@ -11642,6 +11642,69 @@ window.HaetsalViewRestore = (function(){
   #order-screen .w3-form .w3-global-memo{font-size:1rem}
 }
 </style>
+<style id="winter-receipt-mobile">
+/* Only the receipt rendered for phone-sized order screens. */
+#order-screen.active .page-order.winter-receipt{
+  width:100%!important;max-width:none!important;min-height:0!important;
+  height:var(--app-height,100vh)!important;height:100dvh!important;
+  padding:0!important;background:#fcf6ee;color:#25231e;overflow-y:auto;
+  padding-bottom:env(safe-area-inset-bottom,0px)!important;
+}
+.winter-receipt .wr-body{
+  box-sizing:border-box;max-width:32rem;margin:0 auto;
+  padding:0 16px 12px;padding-top:env(safe-area-inset-top,0px);
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));
+  font-size:1rem;line-height:1.42;overflow-wrap:anywhere;word-break:keep-all;
+}
+.winter-receipt .wr-body header{
+  display:flex;align-items:center;gap:7px;min-height:clamp(60px,19vw,82px);
+  position:relative;color:#103f2c;font-size:1.3rem;font-weight:800;isolation:isolate;
+}
+.winter-receipt .wr-body header:after{
+  content:"";position:absolute;inset:0 -12px 0 0;z-index:-1;
+  background:url('winter-category.webp') 98.96% 1.67% / 312.9% auto no-repeat;
+  -webkit-mask-image:linear-gradient(90deg,transparent 44%,#000 62%);
+  mask-image:linear-gradient(90deg,transparent 44%,#000 62%);
+}
+.winter-receipt .wr-body header span{width:36px;height:36px;background:url('logo.png') center/contain no-repeat}
+.winter-receipt .wr-body h1{display:flex;align-items:center;gap:9px;margin:10px 0 14px;color:#103f2c;font-size:1.25rem;line-height:1.35;font-weight:800}
+.winter-receipt .wr-body h1 span{background:#07553a;color:white;flex:none;border-radius:50%;width:1.55em;line-height:1.55;text-align:center}
+.winter-receipt [data-cup-receipt]:not(:empty),.winter-receipt .warning-banner{margin:10px 0;font-size:.95rem}
+.winter-receipt .wr-ticket{border:1px solid #d2c2aa;border-radius:16px;background:#fffaf3;padding:12px 14px 4px;box-shadow:0 2px 5px #724b2310}
+.winter-receipt .wr-number{text-align:center;font-size:.9rem;padding-bottom:10px;font-variant-numeric:tabular-nums}
+.winter-receipt .wr-number h2{display:flex;align-items:center;gap:14px;font-size:1rem;color:#154631;margin:0}
+.winter-receipt .wr-number h2:before,.winter-receipt .wr-number h2:after{content:"";flex:1;border-top:1px dashed #9b917e}
+.winter-receipt .wr-number strong{display:block;font-size:clamp(2.55rem,11.5vw,3.2rem);line-height:1.12;font-weight:850;color:#07553a}
+.winter-receipt .wr-code{font-size:.825rem;color:#615747}
+.winter-receipt .wr-ticket dl,.winter-receipt .wr-ticket dd,.winter-receipt .wr-ticket ul{margin:0;padding:0;list-style:none}
+.winter-receipt .wr-ticket dl>div{display:grid;grid-template-columns:min(5rem,31%) minmax(0,1fr);gap:8px;padding:8px 0;border-top:1px solid #d9cfc1}
+.winter-receipt .wr-ticket dt{color:#174834;font-weight:700}
+.winter-receipt .wr-ticket li{font-size:.91rem}
+.winter-receipt .wr-ticket li+li{margin-top:8px;border-top:1px solid #ded4c6;padding-top:8px}
+.winter-receipt .wr-ticket li strong{font-size:1rem}
+.winter-receipt .wr-hot{color:#ae261c}
+.winter-receipt .wr-ice{color:#1457aa}
+.winter-receipt .wr-ticket dl>.wr-used,.winter-receipt .wr-ticket dl>.wr-balance{grid-template-columns:1fr auto;align-items:center}
+.winter-receipt .wr-balance dd{display:flex;gap:6px;align-items:center;font-size:1.16rem;font-weight:800;color:#07553a}
+.winter-receipt .wr-balance svg{width:1.25em;height:1.25em;stroke:currentColor;fill:none;stroke-width:1.8}
+.winter-receipt .wr-body button{min-width:0;min-height:46px;padding:9px 6px;font:inherit;font-weight:700;color:#12432f;background:transparent;border:1px solid transparent;border-radius:10px;white-space:normal;cursor:pointer}
+.winter-receipt .wr-body button:focus-visible{outline:3px solid #2965ab;outline-offset:2px}
+.winter-receipt .wr-actions,.winter-receipt .wr-links{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:14px}
+.winter-receipt .wr-actions button{background:#edf4de;border-color:#24583f}
+.winter-receipt .wr-actions [data-receipt-confirm]{background:#fffaf6;color:#a52b28;border-color:#b23a32}
+.winter-receipt .wr-links{grid-template-columns:2fr 3fr;margin:4px 0;gap:4px}
+.winter-receipt .wr-links button{font-size:.92rem;font-weight:550;text-decoration:underline;text-underline-offset:3px}
+.winter-receipt .wr-body .wr-home{background:#084d35;color:white;width:100%;padding:13px 8px}
+#order-screen .winter-receipt>.network{position:static!important;flex-wrap:wrap;height:auto!important}
+@media(max-width:350px){
+  .winter-receipt .wr-ticket{padding-inline:10px}
+  .winter-receipt .wr-body h1{font-size:1.125rem}
+  .winter-receipt .wr-actions button{font-size:.94rem}
+}
+@media(max-width:23em){
+  .winter-receipt .wr-ticket dl>div:not(.wr-used):not(.wr-balance){grid-template-columns:1fr;gap:3px}
+}
+</style>
 </head>
 <body>
 <section id="view-restore-screen" aria-labelledby="view-restore-title">
@@ -12204,8 +12267,8 @@ window.HaetsalFullscreen = (function(){
 </script>
 <script>
 window.HaetsalRuntimeGuard = (function(){
-  const APP_BUILD_NUMBER = 202612180220;
-  const APP_BUILD_LABEL = '20261218_0220';
+  const APP_BUILD_NUMBER = 202612180805;
+  const APP_BUILD_LABEL = '20261218_0805';
   const WRITE_SCHEMA_VERSION = 5;
   const IDLE_LIMIT_MS = 3 * 60 * 60 * 1000;
   const realtimeUnsubscribers = new Set();
@@ -39548,6 +39611,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
       state.targetUserPwId=user.id;
       state.userPwInput='';
       state.showUserPwModal=true;
+      if(button?.closest?.(".winter-receipt")) setupAutoReturn();
       modalRoot.innerHTML=renderModals();
       return false;
     }
@@ -42872,6 +42936,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
         !state.ocShowSettings &&
         !state.ocShowHistory &&
         !state.showCancelOrderModal &&
+        !(state.showUserPwModal && pendingProfileAccess?.button?.closest?.(".winter-receipt")) &&
         !state.editingOrderId;
     }
 
@@ -43793,6 +43858,69 @@ body.mobile-tablet-device .pos-keyboard-btn{
     }
 
 
+    function renderMobileReceiptItem(item, order){
+      const options = getWinterDrinkOptionLabels(item);
+      if(item.whippedCreamAdded) options.push('생크림 추가');
+      const shot = getShotAdjustmentLabel(item);
+      if(shot) options.push(shot);
+      const cup = getOrderItemCupSummary(item, order);
+      const prefix = item.cupType === 'TUMBLER' && item.quantity === 1
+        ? (item.assignedTumblerKind === 'rent' ? '대여컵 · ' : item.assignedTumblerKind === 'personal' ? '개인컵 · ' : '') : '';
+      return `<li>
+        <strong>${escapeHtml(winterMenuDisplayName(item.menuName))}
+          ${item.temp === 'HOT' ? '<span class="wr-hot">HOT</span>' : '<span class="wr-ice">ICE</span>'} ${item.quantity}잔</strong>
+        ${options.length ? '<div>'+escapeHtml(options.join(' · '))+'</div>' : ''}
+        <div>${prefix}${escapeHtml(cup)}</div>
+        ${item.itemMemo ? '<div>요청 · '+escapeHtml(item.itemMemo)+'</div>' : ''}
+      </li>`;
+    }
+
+    function renderMobileReceipt(order, dateStr, timeStr){
+      // Display the saved charge, never estimate it from today's menu or the cup count.
+      const cost = Number(order.couponCostTotal);
+      const hasCost = Number.isSafeInteger(cost) && cost > 0;
+      const balance = order.remainingCoupons;
+      const hasBalance = balance != null && String(balance).trim() !== '' && Number.isFinite(Number(balance));
+      const delivery = order.deliveryType === 'DELIVERY' ? '배달 · '+escapeHtml(order.deliveryLocation || '') : '매장 픽업';
+      return `<div class="page-order winter-receipt">
+        <div class="wr-body">
+          <header><span aria-hidden="true"></span>햇살마루</header>
+          <h1><span aria-hidden="true">✓</span>접수가 완료되었습니다.</h1>
+          <div role="status" data-cup-receipt>${escapeHtml(currentCupReceipt())}</div>
+          ${renderOrderCompleteOverdueNotice(order)}
+          <section class="wr-ticket" aria-label="접수 내역">
+            <div class="wr-number">
+              <h2>접수번호</h2>
+              <strong>${Number(order.seq || 0)}</strong>
+              <div>${escapeHtml(dateStr)} ${escapeHtml(timeStr)}</div>
+              ${order.orderNumber ? '<div class="wr-code">주문번호: '+escapeHtml(order.orderNumber)+'</div>' : ''}
+            </div>
+            <dl>
+              <div><dt>고객명</dt><dd>${escapeHtml(order.userNameDisplay || order.userName)} (${escapeHtml(order.userDept || '소속없음')})</dd></div>
+              <div><dt>주문내용</dt><dd><ul>${getOrderItemsForDisplay(order).map(item=>renderMobileReceiptItem(item, order)).join('')}</ul></dd></div>
+              <div><dt>주문수량</dt><dd>${getOrderTotalQuantity(order)}잔</dd></div>
+              <div><dt>수령방법</dt><dd>${delivery}</dd></div>
+              <div class="wr-used"><dt>이번 주문 사용 쿠폰</dt><dd>${hasCost ? cost+'장' : '확인 필요'}</dd></div>
+              <div class="wr-balance"><dt>잔여쿠폰</dt><dd>${winterIcon('ticket')}${hasBalance ? formatCouponBalanceDisplay(balance) : '확인 필요'}</dd></div>
+            </dl>
+          </section>
+          ${hasBalance && Number(balance)<=3 ? '<div class="warning-banner">쿠폰이 부족합니다. 충전해주세요!</div>' : ''}
+          <div class="wr-actions">
+            <button type="button" data-action="edit-current-order">주문 수정하기</button>
+            <button type="button" data-action="cancel-and-edit-current-order" data-receipt-confirm>주문 취소하기</button>
+          </div>
+          <div class="wr-links">
+            <button type="button" data-action="open-own-settings">개인설정</button>
+            <button type="button" data-action="open-own-history">최근 주문·쿠폰 기록</button>
+          </div>
+          <button type="button" class="wr-home" data-action="go-order-main">새 주문 화면으로 돌아가기 (<span data-complete-countdown>${getOrderCompleteCountdownSeconds()}</span>초 뒤 자동)</button>
+          ${isStaff() ? '<button type="button" data-action="go-dashboard">대시보드로 복귀</button>' : ''}
+        </div>
+        ${networkBar()}
+      </div>`;
+    }
+
+
     function renderOrderCompleteView(){
       const order = getOrderById(state.currentOrderId);
       const isMyCompleteScreen =
@@ -43810,6 +43938,9 @@ body.mobile-tablet-device .pos-keyboard-btn{
       const orderDateParts = getOrderSeoulDateTimeParts(orderDateValue);
       const dateStr = orderDateParts ? `${orderDateParts.year}년 ${Number(orderDateParts.month)}월 ${Number(orderDateParts.day)}일` : '';
       const timeStr = formatAMPM(orderDateValue);
+      if(window.matchMedia?.('(max-width:699px), (max-width:960px) and (max-height:500px) and (pointer:coarse)')?.matches){
+        return renderMobileReceipt(order, dateStr, timeStr);
+      }
 
       return `
         <div class="page-order">
@@ -47739,7 +47870,12 @@ body.mobile-tablet-device .pos-keyboard-btn{
         updateOrderCompleteCountdownDisplay();
       }, 1000);
 
-      autoReturnTimer = setTimeout(() => {
+      const receiptTimer = setTimeout(() => {
+        if(autoReturnTimer !== receiptTimer || autoReturnOrderId !== currentOrderId) return;
+        if(!shouldRunOrderCompleteAutoReturn() || String(state.currentOrderId || '') !== currentOrderId){
+          clearOrderCompleteAutoReturn();
+          return;
+        }
         clearOrderCompleteAutoReturn();
         state.completeCountdownRemaining = 0;
         state.currentView = 'ORDER_MAIN';
@@ -47748,6 +47884,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
         resetOrderInputs();
         render();
       }, seconds * 1000);
+      autoReturnTimer = receiptTimer;
     }
 
     function setAppHeightVar(){
@@ -49529,6 +49666,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
             const {button,context}=pendingProfileAccess;
             pendingProfileAccess=null;state.showUserPwModal=false;state.targetUserPwId=null;state.userPwInput='';
             modalRoot.innerHTML=renderModals();
+            if(button?.closest?.(".winter-receipt") && state.currentView === "ORDER_COMPLETE") setupAutoReturn();
             if(context===ownSettingsContextKey()&&getOwnSettingsTargetUser()?.id===targetUser.id){
               rememberProfileAccess(targetUser);
               if(button.isConnected)button.click();
@@ -49977,6 +50115,16 @@ body.mobile-tablet-device .pos-keyboard-btn{
       else if(action === 'cancel-and-edit-current-order'){
         const order = getOrderById(state.currentOrderId);
         if(!order) return;
+        if(btn.hasAttribute('data-receipt-confirm')){
+          clearOrderCompleteAutoReturn();
+          try{
+            if(!window.confirm('접수번호 '+Number(order.seq)+'번 주문을 취소하시겠습니까?')) return;
+            await handleCancelOrder(order.id, order.userId, getOrderTotalQuantity(order), '사용자 본인 취소');
+          }finally{
+            if(state.currentView === 'ORDER_COMPLETE' && state.currentOrderId === order.id) setupAutoReturn();
+          }
+          return;
+        }
         handleCancelOrder(order.id, order.userId, getOrderTotalQuantity(order), '사용자 본인 취소');
       }
       else if(action === 'add-own-personal-cup'){addOwnSettingsPersonalCup();}
