@@ -11369,6 +11369,14 @@ window.HaetsalViewRestore = (function(){
 #order-screen .w3-screen .search-sub{font-size:.78em}
 #order-screen .w3-screen .w3-inputbox input{border:0!important;box-shadow:none!important;height:auto!important;border-radius:0!important;padding:0!important}
 #order-screen .w3-screen .w3-account button{min-height:44px}
+#order-screen .w3-account .w3-balance{color:#16483f;text-decoration:underline;text-underline-offset:.22em;cursor:pointer}
+#order-screen .w3-account .w3-balance:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+#order-screen .w3-screen .winter-cup-register button{min-height:44px;white-space:normal;overflow-wrap:anywhere;max-width:100%}
+#order-screen .w3-screen .winter-cup-register button[aria-pressed=true]{background:#d9f4e4;color:#154939;border-color:#20654c}
+#order-screen .w3-screen .winter-cup-register button[aria-pressed=true]:before{content:"✓ "}
+#order-screen .w3-screen .w3-locations{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+#order-screen .w3-screen .w3-locations button{width:auto;min-width:44px;min-height:44px;max-width:100%;padding:5px 10px;white-space:normal;overflow-wrap:anywhere;border:1px solid #729887;border-radius:12px;background:#fff;color:#16483f;font-size:.94rem}
+#order-screen .w3-screen .w3-locations button[aria-pressed=true]{background:#e0f4e8;border-color:#16483f;font-weight:750}
 #order-screen .w3-screen .w3-pickup button{min-height:44px}
 #order-screen .w3-screen .inline-info{display:flex;justify-content:space-between;gap:8px;align-items:center;padding-block:8px;font-size:15px}
 #order-screen .w3-screen .inline-info button{min-height:44px;min-width:44px;color:var(--pine);text-decoration:underline}
@@ -11430,6 +11438,83 @@ window.HaetsalViewRestore = (function(){
 #order-screen .w3-screen .w3-results .w3-finish{min-height:20cqw;margin-bottom:0}
 #order-screen .w3-screen #userMessageReadStatus:not([hidden]){position:relative;margin-block:5px;overflow-wrap:anywhere}
 
+</style>
+<style id="winter-wide">
+/* Keep the artwork's native crop. Only the customer surface gains columns. */
+@media (min-width: 700px) {
+  #main-screen.w3-screen, #order-screen .w3-screen {
+    width:100%; max-width:1440px; margin-inline:auto;
+  }
+  #main-screen.w3-screen .w3-inside {
+    display:grid; height:auto; min-height:100svh;
+    grid-template-columns: minmax(0,1.06fr) minmax(0,1fr);
+    grid-template-rows:1fr auto auto 1fr;
+    padding:clamp(18px,3vw,54px); gap:0 clamp(12px,3vw,52px);
+  }
+  #main-screen .w3-cover {
+    display:block; grid-area:1/2/5/3; align-self:center; justify-self:center;
+    width:min(100%,72svh); mask-image:linear-gradient(transparent,#000 6%,#000 96%,transparent);
+  }
+  #main-screen .w3-cover:before {height:calc(101300% / 632);top:calc(-26600% / 632);bottom:auto}
+  #main-screen .w3-hero-brand {grid-area:2/1;min-height:0;padding:0;gap:clamp(8px,1.6vh,22px)}
+  #main-screen .w3-hero-brand .w3-school-mark {width:clamp(72px,min(12vw,18svh),160px);margin:0}
+  #main-screen .w3-hero-brand h1 {font-size:clamp(2.55rem,6.7vw,6rem);margin:0;line-height:1.21}
+  #main-screen .w3-branches {width:1em}
+  #main-screen .w3-hero-brand p {font-size:clamp(1rem,1.83vw,1.64rem)}
+  #main-screen .w3-open-order {grid-area:3/1;align-self:start;width:min(94%,460px);margin:clamp(18px,4vh,52px) auto 0;min-height:clamp(56px,8svh,82px);font-size:clamp(1.3rem,2.2vw,2rem);border-radius:16px}
+  #order-screen .w3-screen .w3-inside {font-size:1.0625rem}
+  #order-screen .w3-lookup .w3-inside {
+    display:grid;grid-template-columns:minmax(0,1fr) minmax(345px,.94fr);
+    align-content:center;align-items:center;column-gap:clamp(12px,3vw,60px);
+    padding:clamp(12px,2.5vw,42px)
+  }
+  #order-screen .w3-lookup .w3-inside>:not(.w3-lookup-box,.w3-brandbar){grid-column:1/-1}
+  #order-screen .w3-screen .w3-lookup-box,#order-screen .w3-screen .w3-brandbar,
+  #order-screen .w3-form .order-form-section,#order-screen .w3-form .w3-order-footer {
+    container-type:inline-size;min-width:0;
+  }
+  #order-screen .w3-lookup .w3-brandbar {grid-column:1;grid-row:1/3;align-self:center;max-height:none}
+  #order-screen .w3-lookup .w3-inside>#winterRecoveryNotice {grid-column:2;grid-row:1;align-self:end}
+  #order-screen .w3-lookup .w3-lookup-box {grid-column:2;grid-row:2}
+  #order-screen .w3-screen .w3-lookup-box {padding:0 12px;min-height:0;width:100%;max-width:550px;justify-self:center}
+  #order-screen .w3-lookup-box h2 {font-size:clamp(1.8rem,3.3vw,2.6rem);margin-top:0}
+  #order-screen .w3-lookup-box .w3-endnote {margin-inline:0}
+  #order-screen .w3-form .w3-brandbar {display:flex;align-items:center;min-height:80px;max-height:none}
+  #order-screen .w3-form .w3-brand {top:auto;left:3%;font-size:clamp(1.5rem,2.8vw,2.4rem);gap:12px}
+  #order-screen .w3-form .w3-school-mark {width:clamp(48px,6vw,76px)}
+  #order-screen .w3-desk {width:min(72%,620px);margin-left:auto}
+  #order-screen .w3-formbody {
+    display:grid;grid-template-columns:minmax(0,1.17fr) minmax(0,1fr);align-items:start;
+    align-content:start;column-gap:clamp(18px,3vw,48px);padding:0 clamp(14px,3vw,44px) 32px;
+  }
+  #order-screen .w3-formbody>:not(.order-form-section,.w3-order-footer){grid-column:1/-1}
+  #order-screen .w3-account {min-height:56px;flex-wrap:wrap;gap:12px;font-size:clamp(1rem,1.65vw,1.3rem);margin-bottom:14px}
+  #order-screen .w3-account svg {width:1.4em;height:1.4em}
+  #order-screen .w3-account i {height:1.2em}
+  #order-screen .w3-account>* {min-width:0;overflow-wrap:anywhere;gap:8px}
+  #order-screen .w3-screen .w3-order-footer:not([hidden]) {padding:16px 0;border-top:2px solid #aebcae}
+  #order-screen .w3-formbody .w3-order-title {gap:12px;flex-wrap:wrap}
+  #order-screen .w3-formbody h2 {font-size:clamp(1.45rem,2.25vw,2rem);margin:6px 0 14px}
+  #order-screen .w3-screen .w3-searchMode {font-size:1rem;padding:0 8px}
+  #order-screen .w3-form .order-form-section:has(.w3-browse) {grid-column:1/-1}
+  #order-screen .w3-form .order-items-wrap:has(.w3-browse) {display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;column-gap:3%;row-gap:0!important}
+  #order-screen .w3-form .order-item-card:has(.w3-browse) {grid-column:1/-1}
+  #order-screen .w3-form .order-items-wrap:has(.is-collapsed) .order-item-card:has(.w3-browse){grid-column:1;grid-row:1/span 50;container-type:inline-size}
+  #order-screen .w3-form .order-item-card.is-collapsed {container-type:inline-size}
+  #order-screen .w3-form .order-items-wrap:not(:has(.is-collapsed)) .winter-menu-board {
+    display:grid!important; grid-template-columns:repeat(2,minmax(0,1fr));column-gap:3%;align-content:start;
+  }
+  #order-screen .winter-menu-board>:not(.w3-cat,.w3-dish){grid-column:1/-1}
+  #order-screen .w3-screen .w3-cat {min-height:68px;gap:14px;padding:8px 12px;font-size:1.17rem}
+  #order-screen .w3-screen .w3-cat .w3-drink-pic {width:42px;height:42px}
+  #order-screen .w3-screen .w3-cat .w3-chev {width:21px;height:21px}
+  #order-screen .w3-cat .w3-count,#order-screen .w3-screen .w3-picker-top small,#order-screen .w3-drink-title small {font-size:.95rem}
+  #order-screen .w3-screen .w3-picker-top,#order-screen .w3-screen .w3-drink-title {min-height:52px;gap:10px;font-size:1.1rem;margin:4px 0;flex-wrap:wrap}
+  #order-screen .w3-screen .w3-browse :is(h3,.w3-back-groups,.w3-dish button,.w3-field input,.w3-undo-pick){font-size:1.1rem!important}
+  #order-screen .w3-browse .w3-dish {container-type:inline-size}
+  #order-screen .w3-screen .w3-browse .w3-finish{min-height:64px;margin:0;position:relative}
+  #order-screen .w3-screen .w3-finish .w3-corner{width:85px;bottom:0;right:0}
+}
 </style>
 </head>
 <body>
@@ -11797,8 +11882,8 @@ window.HaetsalFullscreen = (function(){
 </script>
 <script>
 window.HaetsalRuntimeGuard = (function(){
-  const APP_BUILD_NUMBER = 202612172000;
-  const APP_BUILD_LABEL = '20261217_2000';
+  const APP_BUILD_NUMBER = 202612172100;
+  const APP_BUILD_LABEL = '20261217_2100';
   const WRITE_SCHEMA_VERSION = 5;
   const IDLE_LIMIT_MS = 3 * 60 * 60 * 1000;
   const realtimeUnsubscribers = new Set();
@@ -14315,6 +14400,13 @@ window.HaetsalSharedStore = (function(){
       const name=String(item.name||''),sold=getMenuStatusValue(item)!=='ACTIVE',starred=favorites.includes(name);
       return `<div class="w3-dish winter-menu-row"><button type="button" class="order-menu-suggestion-btn ${sold?'soldout':''}" ${getOrderMenuSuggestionDirectAttrs()} data-action="${sold?'select-soldout-order-menu':'select-order-menu'}" data-index="${index}" data-menu-name="${escapeHtml(name)}"><span>${escapeHtml(winterMenuDisplayName(name))}${sold?' <small>품절</small>':''}</span></button><button type="button" class="w3-star winter-star" data-action="winter-favorite" data-index="${index}" data-menu-name="${escapeHtml(name)}" aria-label="${escapeHtml(winterMenuDisplayName(name))} 즐겨찾기 ${starred?'해제':'추가'}" aria-pressed="${starred}">${starred?'★':'☆'}</button></div>`;
     }
+    function winterMenuGroups(rows){
+      const priority = ['커피','라떼','에이드','스무디','차'];
+      const groups = getMenuGroups(rows);
+      return priority.filter(group => groups.includes(group))
+        .concat(groups.filter(group => !priority.includes(group)));
+    }
+
     function renderOrderMenuSuggestionList(index,query){
       const picker=getWinterPicker(index),term=picker.search?normalizeOrderMenuSearchText(query):'',favorites=getWinterFavorites();
       const rows=getOrderMenuSuggestionsForInput(term?query:''),row=item=>renderWinterMenuRow(item,index,favorites);
@@ -14322,7 +14414,7 @@ window.HaetsalSharedStore = (function(){
       if(term)return warning+(rows.length?rows.map(row).join(''):'<p class="w3-subtle" role="status">검색된 메뉴가 없습니다.</p>');
       const group=winterMenuView.get(winterViewKey(index))||'';
       const starred=rows.filter(item=>favorites.includes(item.name));
-      const groups=getMenuGroups(rows);
+      const groups=winterMenuGroups(rows);
       const categoryButtons=groups.map(label=>{
         const count=rows.filter(item=>normalizeMenuGroup(item.group)===label&&getMenuStatusValue(item)==='ACTIVE').length;
         return `<button type="button" class="w3-cat winter-group-toggle" data-action="winter-group" data-index="${index}" data-group="${escapeHtml(label)}" aria-expanded="${group===label}">${winterIcon(winterCategoryIcon(label),'w3-drink-pic')}<span>${escapeHtml(label)}</span><span class="w3-count">${count}가지</span>${winterIcon('next','w3-chev')}</button>`;
@@ -14365,6 +14457,24 @@ window.HaetsalSharedStore = (function(){
     function renderWinterBrand(kind){
       return `<header class="w3-brandbar"><div class="w3-art ${kind==='lookup'?'w3-window':'w3-desk'}" aria-hidden="true"></div><button type="button" class="w3-brand" ${kind==='lookup'?'data-nav="main"':'data-action="cancel-selected-user"'} aria-label="${kind==='lookup'?'메인으로':'사용자 이름 검색으로'}"><span class="w3-school-mark" role="img" aria-label="광양햇살학교 교표"></span>햇살마루</button></header>`;
     }
+    function cleanOrderLocation(value){
+      return String(value || '').trim().replace(/\s+/g,' ');
+    }
+    function renderWinterLocations(){
+      if(state.deliveryType !== 'DELIVERY') return '';
+      const primary = cleanOrderLocation(getUserById(state.selectedUserId)?.defaultLocation);
+      const selected = cleanOrderLocation(state.tempLocation);
+      const places = [...new Set([primary,selected].filter(Boolean))];
+      return `<div class="w3-locations" role="group" aria-label="배달 장소">
+        ${places.map(place=>`<button type="button" data-action="choose-order-location" data-location="${escapeHtml(place)}" aria-pressed="${place===selected}">${place===selected?'<span aria-hidden="true">✓ </span>':''}${escapeHtml(place)}${place===primary?' (기본)':''}</button>`).join('')}
+        <button type="button" data-action="open-location-modal" aria-haspopup="dialog">직접 입력</button>
+        <button type="button" data-action="open-own-settings" aria-haspopup="dialog">장소 관리</button>
+      </div>`;
+    }
+    let orderLocationDraft = null;
+    function currentLocationDraft(){
+      return orderLocationDraft && state.showLocationModal && orderLocationDraft.context === ownSettingsContextKey() ? orderLocationDraft : null;
+    }
     function renderWinterReceiveButtons(){
       return `<button type="button" data-action="set-delivery-type" data-value="PICKUP" aria-pressed="${state.deliveryType==='PICKUP'}">${winterIcon('tick')}매장 픽업</button>${!orderHasStoreCupItem()?`<button type="button" data-action="set-delivery-type" data-value="DELIVERY" aria-pressed="${state.deliveryType==='DELIVERY'}">${winterIcon('scoot')}배달</button>`:''}`;
     }
@@ -14376,8 +14486,8 @@ window.HaetsalSharedStore = (function(){
         <div class="w3-lookup-box"><h2>주문하기</h2>${noticeHtml}${!available?'<p class="notice">지금은 카페 사정으로 인하여 주문이 중단되었습니다.</p>':`<label class="w3-inputbox" for="searchTerm">${winterIcon('mag')}<input id="searchTerm" type="search" autocomplete="off" enterkeyhint="search" aria-label="성함이나 별명 검색" placeholder="성함이나 별명을 검색하세요" value="${escapeHtml(state.searchTerm)}"></label><div id="order-search-results">${renderOrderSearchResultsMarkup()}</div>`}
         <div class="w3-links"><button type="button" class="w3-link-row" data-action="open-self-register">${winterIcon('join')}처음 오셨나요? 등록 신청하기${winterIcon('next','w3-chev')}</button><button type="button" class="w3-link-row" data-action="open-notice-link">${winterIcon('notice')}공지사항 확인하기${winterIcon('next','w3-chev')}</button><button type="button" class="w3-link-row" data-action="open-milk-support">${winterIcon('milk')}우유 후원 신청${winterIcon('next','w3-chev')}</button><details class="w3-hint"><summary>처음 이용하시는 분 안내${winterIcon('down','w3-chev')}</summary><p>성함 검색 → 카테고리 또는 즐겨찾기 → 음료와 컵 선택 → 주문 내용 확인 → 최종 주문 접수</p><p>햇살마루는 광양햇살학교 전공과 학생들의 직무훈련실습장입니다.</p></details></div>
         <div class="w3-endnote">${isStaff()?'<button type="button" class="w3-login" data-action="go-dashboard">대시보드 복귀</button>':`<button type="button" class="w3-login" data-action="open-login" data-role="MANAGER">${winterIcon('lock')}매니저 로그인</button>`}<span class="w3-art w3-corner" aria-hidden="true"></span></div></div>
-      `:`<div class="w3-formbody"><div class="w3-account"><span>${winterIcon('user')}<strong>${escapeHtml(user.name)}</strong></span><i aria-hidden="true"></i><span>${winterIcon('ticket')}쿠폰 ${formatCouponBalanceDisplay(user.coupons)}</span><i aria-hidden="true"></i><button type="button" data-action="open-own-settings">${winterIcon('gear')}개인설정</button></div>${noticeHtml}${renderOverdueTumblerResponseBox(user)}${renderOrderItemsInputSection()}
-        <div class="w3-order-footer" ${browsing?'hidden':''}><div class="order-receive-section"><div class="w3-pickup order-delivery-buttons" role="group" aria-label="수령 방법">${renderWinterReceiveButtons()}</div>${state.deliveryType==='DELIVERY'?`<div class="inline-info"><span>배달 장소: ${escapeHtml(state.tempLocation||'장소를 설정해주세요')}</span><button type="button" data-action="open-location-modal">변경</button></div>`:''}</div><label class="w3-global-memo" for="orderMemo">전체 요청사항</label><textarea id="orderMemo" class="w3-note order-memo-textarea" rows="1" placeholder="주문 전체 요청사항">${escapeHtml(state.orderMemo)}</textarea><div id="orderSubmitSummary" class="w3-summary order-submit-summary" data-coupon-cost="${Number(calculateOrderCouponCostFromItems(state.orderItems)||1)}" aria-live="polite">총 ${getOrderTotalQuantityFromItems(state.orderItems)}잔 · 쿠폰 ${calculateOrderCouponCostFromItems(state.orderItems)}장</div><div class="w3-bottom order-submit-actions"><button type="button" class="w3-primary order-submit-btn" data-action="winter-review" ${state.isSubmittingOrder||winterFinalSubmissionBusy?'disabled aria-busy="true"':''}>${state.isSubmittingOrder||winterFinalSubmissionBusy?'접수 중…':'주문 내용 확인'}</button><button type="button" class="w3-dismiss" data-action="cancel-selected-user">접수 취소</button></div></div>${renderUserMessageReadStatusContainer()}<button type="button" class="w3-sr" data-action="open-own-history" tabindex="-1">최근 주문 및 쿠폰 기록</button></div>`}</div>${networkBar()}</div>`;
+      `:`<div class="w3-formbody"><div class="w3-account"><span>${winterIcon('user')}<strong>${escapeHtml(user.name)}</strong></span><i aria-hidden="true"></i><button type="button" class="w3-balance" data-action="open-own-history" data-user-id="${escapeHtml(user.id)}" aria-haspopup="dialog" aria-label="쿠폰 ${formatCouponBalanceDisplay(user.coupons)} · 최근 주문·쿠폰 기록">${winterIcon('ticket')}쿠폰 ${formatCouponBalanceDisplay(user.coupons)}</button><i aria-hidden="true"></i><button type="button" data-action="open-own-settings">${winterIcon('gear')}개인설정</button></div>${noticeHtml}${renderOverdueTumblerResponseBox(user)}${renderOrderItemsInputSection()}
+        <div class="w3-order-footer" ${browsing?'hidden':''}><div class="order-receive-section"><div class="w3-pickup order-delivery-buttons" role="group" aria-label="수령 방법">${renderWinterReceiveButtons()}</div>${renderWinterLocations()}</div><label class="w3-global-memo" for="orderMemo">전체 요청사항</label><textarea id="orderMemo" class="w3-note order-memo-textarea" rows="1" placeholder="주문 전체 요청사항">${escapeHtml(state.orderMemo)}</textarea><div id="orderSubmitSummary" class="w3-summary order-submit-summary" data-coupon-cost="${Number(calculateOrderCouponCostFromItems(state.orderItems)||1)}" aria-live="polite">총 ${getOrderTotalQuantityFromItems(state.orderItems)}잔 · 쿠폰 ${calculateOrderCouponCostFromItems(state.orderItems)}장</div><div class="w3-bottom order-submit-actions"><button type="button" class="w3-primary order-submit-btn" data-action="winter-review" ${state.isSubmittingOrder||winterFinalSubmissionBusy?'disabled aria-busy="true"':''}>${state.isSubmittingOrder||winterFinalSubmissionBusy?'접수 중…':'주문 내용 확인'}</button><button type="button" class="w3-dismiss" data-action="cancel-selected-user">접수 취소</button></div></div>${renderUserMessageReadStatusContainer()}</div>`}</div>${networkBar()}</div>`;
     }
 
     async function handleWinterPickerAction(btn){
@@ -14389,7 +14499,7 @@ window.HaetsalSharedStore = (function(){
       if(action==='winter-picker-cancel'){
         if(!isOrderItemMenuSelectionValid(item)&&index>0){
           if(!(await releaseOrderItemAutoRentTumbler(index,true)).ok)return true;
-          state.orderItems.splice(index,1);state.expandedOrderItemIndex=Math.max(0,index-1);winterPickerState.clear();winterMenuView.clear();syncPendingOrderTumblerRuntime();
+          state.orderItems.splice(index,1);state.expandedOrderItemIndex=Math.max(0,index-1);winterPickerState.clear();winterMenuView.clear();removeWinterCupRow(index);syncPendingOrderTumblerRuntime();
           const section=app.querySelector('.order-form-section');if(section)section.outerHTML=renderOrderItemsInputSection();
           updateOrderSubmitButtonView();
         }else{picker.open=false;picker.search=false;picker.query='';winterMenuView.delete(winterViewKey(index));}
@@ -14402,6 +14512,19 @@ window.HaetsalSharedStore = (function(){
     const winterFavoriteCache = new Map();
     const winterMenuView = new Map();
     const winterCupView = new Map();
+    // Draft-only consent is never serialized in order rows or a profile backup.
+    const winterRegistrations = new Map();
+    function removeWinterCupRow(index){
+      for(let i=index;i<state.orderItems.length;i++){
+        const here=winterViewKey(i), next=winterViewKey(i+1);
+        for(const map of [winterCupView,winterRegistrations]){
+          if(map.has(next))map.set(here,map.get(next));else map.delete(here);
+        }
+      }
+      const end=winterViewKey(state.orderItems.length);
+      winterCupView.delete(end);winterRegistrations.delete(end);
+      winterCupReplace.clear();
+    }
     let winterCupAssignmentBusy = false;
     let winterFinalSubmissionBusy = false;
     function winterViewKey(index){
@@ -14497,28 +14620,38 @@ window.HaetsalSharedStore = (function(){
       }
     }
     let winterCupRegistrationBusy = false;
+    function winterCupAllocation(units){
+      // Slots reserve space during direct input. Only filled cups are selected.
+      const slots={PERSONAL:0,RENT:0,STORE_CUP:0,DISPOSABLE:0},counts={...slots};
+      let selected=0,valid=0;
+      for(const unit of units){
+        const kind=winterCupKind(unit);
+        if(!kind)continue;
+        slots[kind]++;selected++;
+        if(kind==='PERSONAL'&&!String(unit.assignedTumblerCustomInfo||unit.assignedTumblerLabel||'').trim())continue;
+        counts[kind]++;valid++;
+      }
+      return {slots,counts,valid,selected};
+    }
     function renderWinterCupSelector(item,index){
-      const qty=Math.max(1,Number(item.quantity || 1)),units=winterCupUnits(item,index),counts={PERSONAL:0,RENT:0,STORE_CUP:0,DISPOSABLE:0};
-      units.forEach(unit=>{const kind=winterCupKind(unit);if(kind)counts[kind]++;});
-      const key=winterViewKey(index),kind=winterCupView.get(key)||'',types=[['PERSONAL','개인컵'],['RENT','텀블러 대여'],['STORE_CUP','매장컵'],['DISPOSABLE','일회용컵']],label=(types.find(row=>row[0]===kind)||[])[1]||'';
-      const selected=Object.values(counts).reduce((sum,n)=>sum+n,0),valid=units.filter(unit=>winterCupKind(unit)&&(unit.assignedTumblerKind!=='direct'||String(unit.assignedTumblerCustomInfo||unit.assignedTumblerLabel||'').trim())).length,pending=winterCupReplace.get(key);
+      const qty=Math.max(1,Number(item.quantity || 1)),units=winterCupUnits(item,index);
+      const {slots,counts,valid,selected}=winterCupAllocation(units);
+      reconcileWinterCupConsent(index,units);
+      const key=winterViewKey(index),pending=winterCupReplace.get(key);
+      const assigned=slots.PERSONAL?'PERSONAL':slots.RENT?'RENT':'';
+      const kind=winterCupView.get(key)||assigned;
+      const types=[['PERSONAL','개인컵'],['RENT','텀블러 대여'],['STORE_CUP','매장컵'],['DISPOSABLE','일회용컵']],label=(types.find(row=>row[0]===kind)||[])[1]||'';
       let detail='';
       if(kind){
-        detail=`<div class="winter-cup-quantity" role="group" aria-label="${label} 수량"><span>${label}</span><button type="button" data-action="winter-cup-count" data-index="${index}" data-kind="${kind}" data-count="${Math.max(0,counts[kind]-1)}" aria-label="${label} 수량 줄이기">−</button><strong>${counts[kind]}잔</strong><button type="button" data-action="winter-cup-count" data-index="${index}" data-kind="${kind}" data-count="${Math.min(qty,counts[kind]+1)}" aria-label="${label} 수량 늘리기" ${selected>=qty?'disabled':''}>＋</button><button type="button" data-action="winter-cup-all" data-index="${index}" data-kind="${kind}">모두 ${qty}잔</button></div>`;
+        detail=`<div class="winter-cup-quantity" role="group" aria-label="${label} 수량"><span>${label}</span><button type="button" data-action="winter-cup-count" data-index="${index}" data-kind="${kind}" data-count="${Math.max(0,slots[kind]-1)}" aria-label="${label} 수량 줄이기">−</button><strong>${counts[kind]}잔</strong><button type="button" data-action="winter-cup-count" data-index="${index}" data-kind="${kind}" data-count="${Math.min(qty,slots[kind]+1)}" aria-label="${label} 수량 늘리기" ${selected>=qty?'disabled':''}>＋</button><button type="button" data-action="winter-cup-all" data-index="${index}" data-kind="${kind}">모두 ${qty}잔</button></div>`;
         if(pending)detail+=`<div class="winter-cup-replace" role="status">다른 종류의 컵도 모두 ${escapeHtml(label)}으로 바꿀까요?<button type="button" data-action="winter-cup-replace-confirm" data-index="${index}" data-kind="${kind}">전체 배정 바꾸기</button><button type="button" data-action="winter-cup-replace-cancel" data-index="${index}">유지</button></div>`;
         if(kind==='PERSONAL'||kind==='RENT'){
           detail+=`<div class="winter-cup-detail" data-kind="${kind}">${qty>1?renderOrderItemUnitCupSelector(item,index):renderOrderItemTumblerSelector(item,index)}</div>`;
-          if(kind==='PERSONAL'){
-            const saved=getOrderPersonalTumblerSettingRows(state.selectedUserId).map(row=>row.label);
-            detail+=units.map((unit,u)=>{
-              if(String(unit.assignedTumblerKind || '')!=='direct')return '';
-              const value=String(unit.assignedTumblerCustomInfo || unit.assignedTumblerLabel || '').trim(),registered=saved.includes(value);
-              return `<div class="winter-cup-register"><span>${qty>1?(u+1)+'잔째 · ':''}새 컵은 이번 주문에만 사용</span><button type="button" data-action="winter-register-cup" data-index="${index}" data-unit-index="${u}" ${!value||registered||winterCupRegistrationBusy?'disabled':''}>${registered?'등록된 개인컵':winterCupRegistrationBusy?'등록 확인 중…':'개인컵으로 등록'}</button></div>`;
-            }).join('');
-          }
+          detail+=units.map((unit,u)=>unit.assignedTumblerKind==='direct'
+            ? renderWinterCupConsent(index,u,unit,qty):'').join('');
         }else if(kind==='STORE_CUP')detail+='<p class="small">매장컵은 매장 픽업으로 이용해주세요.</p>';
       }
-      return `<div class="winter-cups" data-complete="${valid>=qty}" aria-label="컵 종류와 수량" aria-busy="${winterCupAssignmentBusy}"><fieldset style="border:0;margin:0;padding:0;min-width:0" ${orderRentAssignmentInFlight||orderRentReleaseInFlight||winterCupAssignmentBusy||winterCupRegistrationBusy||winterCupRecoveryBlocked?'disabled':''}><div class="winter-cup-types">${types.map(([value,name])=>`<button type="button" data-action="winter-cup-kind" data-index="${index}" data-kind="${value}" aria-pressed="${kind===value}" data-on="${counts[value]>0}"><span>${name}</span><strong>${counts[value]}잔</strong></button>`).join('')}</div>${detail}</fieldset><div class="winter-cup-progress" role="status">${qty}잔 중 ${valid}잔 배정 완료${valid<selected?' · 개인컵 정보 '+(selected-valid)+'잔 입력 필요':''}${selected<qty?' · 남은 '+(qty-selected)+'잔':''}</div></div>`;
+      return `<div class="winter-cups" data-complete="${valid>=qty}" aria-label="컵 종류와 수량" aria-busy="${winterCupAssignmentBusy}"><fieldset style="border:0;margin:0;padding:0;min-width:0" ${orderRentAssignmentInFlight||orderRentReleaseInFlight||winterCupAssignmentBusy||winterCupRegistrationBusy||winterCupRecoveryBlocked?'disabled':''}><div class="winter-cup-types">${types.map(([value,name])=>`<button type="button" data-action="winter-cup-kind" data-index="${index}" data-kind="${value}" aria-pressed="${counts[value]>0}" aria-expanded="${kind===value}" data-on="${counts[value]>0}"><span>${name}</span><strong>${counts[value]}잔</strong></button>`).join('')}</div>${detail}</fieldset><div class="winter-cup-progress" role="status">${qty}잔 중 ${valid}잔 배정 완료${valid<selected?' · 개인컵 정보 '+(selected-valid)+'잔 입력 필요':''}${selected<qty?' · 남은 '+(qty-selected)+'잔':''}</div></div>`;
     }
     async function changeWinterCupCount(index,kind,count,replace=false){
       if(winterCupRecoveryBlocked||winterCupAssignmentBusy||winterCupRegistrationBusy||!canChangeOrderRentDraft())return;
@@ -14624,28 +14757,114 @@ window.HaetsalSharedStore = (function(){
     }
     function updateWinterCupRegistrationView(index){
       const item=state.orderItems[index];if(!item)return;
-      const unitsForProgress=winterCupUnits(item,index),valid=unitsForProgress.filter(unit=>winterCupKind(unit)&&(unit.assignedTumblerKind!=='direct'||String(unit.assignedTumblerCustomInfo||unit.assignedTumblerLabel||'').trim())).length,allocated=unitsForProgress.filter(isOrderUnitCupChoiceFilled).length,qty=Number(item.quantity||1),host=app.querySelector('.order-item-card[data-index="'+index+'"] .winter-cups'),progress=host&&host.querySelector('.winter-cup-progress');
+      const unitsForProgress=winterCupUnits(item,index),{counts,valid,selected:allocated}=winterCupAllocation(unitsForProgress);
+      const qty=Number(item.quantity||1),host=app.querySelector('.order-item-card[data-index="'+index+'"] .winter-cups'),progress=host&&host.querySelector('.winter-cup-progress');
+      const quantity=host?.querySelector('.winter-cup-quantity');
+      const editingKind=quantity?.querySelector('[data-kind]')?.dataset.kind;
+      if(editingKind)quantity.querySelector('strong').textContent=counts[editingKind]+'잔';
+      if(host)host.querySelectorAll('.winter-cup-types button[data-kind]').forEach(button=>{
+        const count=counts[button.dataset.kind]||0;
+        button.dataset.on=String(count>0);
+        button.setAttribute('aria-pressed',String(count>0));
+        button.querySelector('strong').textContent=count+'잔';
+      });
       if(progress){progress.textContent=qty+'잔 중 '+valid+'잔 배정 완료'+(valid<allocated?' · 개인컵 정보 '+(allocated-valid)+'잔 입력 필요':'')+(allocated<qty?' · 남은 '+(qty-allocated)+'잔':'');host.dataset.complete=String(valid>=qty);}
-      const labels=getOrderPersonalTumblerSettingRows(state.selectedUserId).map(row=>row.label),units=winterCupUnits(item,index);
-      app.querySelectorAll('[data-action="winter-register-cup"][data-index="'+index+'"]').forEach(button=>{const unit=units[Number(button.dataset.unitIndex||0)],label=String(unit&&(unit.assignedTumblerCustomInfo||unit.assignedTumblerLabel)||'').trim(),saved=labels.includes(label);button.disabled=!label||saved||winterCupRegistrationBusy;button.textContent=saved?'등록된 개인컵':winterCupRegistrationBusy?'등록 확인 중…':'개인컵으로 등록';});
+      reconcileWinterCupConsent(index,unitsForProgress);
+      for(const group of host?.querySelectorAll('.winter-cup-register')||[]){
+        const u=Number(group.dataset.unitIndex),unit=unitsForProgress[u];
+        const value=directWinterCupLabel(unit);
+        const registered=getOrderPersonalTumblerSettingRows(state.selectedUserId).some(row=>row.label===value);
+        const selected=!!value && !registered && winterRegistrations.get(winterViewKey(index))?.get(u)===value;
+        for(const button of group.querySelectorAll('button')){
+          const register=button.dataset.value==='REGISTER';
+          button.setAttribute('aria-pressed',String(register===selected));
+          button.disabled=register && (!value || registered);
+        }
+        group.querySelector('output').textContent=registered?'등록된 개인컵':'';
+      }
     }
-    async function registerWinterDirectCup(btn){
-      if(orderRentAssignmentInFlight||orderRentReleaseInFlight||winterCupRecoveryBlocked||winterCupRegistrationBusy||winterCupAssignmentBusy)return;
-      const index=Number(btn.dataset.index||0),u=Number(btn.dataset.unitIndex||0),item=state.orderItems[index],user=getUserById(state.selectedUserId);
-      if(!item||!user)return;
-      if(!requestProfileAccess(btn))return;
-      const unit=winterCupUnits(item,index)[u],label=String(unit&&(unit.assignedTumblerCustomInfo||unit.assignedTumblerLabel)||'').trim();
-      if(!label)return;
-      const context=ownSettingsContextKey();let promoted=false;
-      rememberWinterCupFocus(btn);winterCupRegistrationBusy=true;updateWinterMenuPreparationView(index);btn.disabled=true;btn.textContent='등록 확인 중…';const fieldset=btn.closest('fieldset');if(fieldset)fieldset.disabled=true;
+    function directWinterCupLabel(unit){
+      return unit?.cupType==='TUMBLER' && unit.assignedTumblerKind==='direct'
+        ? String(unit.assignedTumblerCustomInfo||unit.assignedTumblerLabel||'').trim() : '';
+    }
+    function reconcileWinterCupConsent(index,units){
+      const key=winterViewKey(index), row=winterRegistrations.get(key);
+      if(!row)return;
+      for(const [u,value] of row)if(value!==directWinterCupLabel(units[u]))row.delete(u);
+      if(!row.size)winterRegistrations.delete(key);
+    }
+    function renderWinterCupConsent(index,u,unit,qty){
+      const value=directWinterCupLabel(unit);
+      const saved=getOrderPersonalTumblerSettingRows(state.selectedUserId).some(row=>row.label===value);
+      const selected=!!value && !saved && winterRegistrations.get(winterViewKey(index))?.get(u)===value;
+      return `<div class="winter-cup-register" data-unit-index="${u}" role="group" aria-label="${u+1}잔째 개인컵 저장">
+        ${qty>1?'<span>'+(u+1)+'잔째</span>':''}
+        <button type="button" data-action="winter-register-cup" data-index="${index}" data-unit-index="${u}" data-value="TEMP" aria-pressed="${!selected}">이번 주문에만 사용</button>
+        <button type="button" data-action="winter-register-cup" data-index="${index}" data-unit-index="${u}" data-value="REGISTER" aria-pressed="${selected}" ${!value||saved?'disabled':''}>내 개인컵에 등록</button>
+        <output>${saved?'등록된 개인컵':''}</output></div>`;
+    }
+    function chooseWinterCupConsent(btn){
+      if(!btn.isConnected||winterCupAssignmentBusy||winterCupRecoveryBlocked||state.isSubmittingOrder||winterFinalSubmissionBusy)return;
+      const index=Number(btn.dataset.index),u=Number(btn.dataset.unitIndex),item=state.orderItems[index];
+      if(!item)return;
+      const key=winterViewKey(index),label=directWinterCupLabel(winterCupUnits(item,index)[u]);
+      if(btn.dataset.value==='REGISTER'){
+        if(!label||!requestProfileAccess(btn))return;
+        if(!winterRegistrations.has(key))winterRegistrations.set(key,new Map());
+        winterRegistrations.get(key).set(u,label);
+      }else{
+        winterRegistrations.get(key)?.delete(u);
+        if(pendingWinterCups?.userId===state.selectedUserId && !requestedWinterCups(state.orderItems).includes(label)){
+          pendingWinterCups.labels=pendingWinterCups.labels.filter(value=>value!==label);
+        }
+      }
+      updateWinterCupRegistrationView(index);
+    }
+    function requestedWinterCups(items){
+      const labels=new Set();
+      items.forEach((item,index)=>{
+        const row=winterRegistrations.get(winterViewKey(index));
+        if(!row)return;
+        const units=Number(item.quantity||1)>1?item.unitChoices:[item];
+        for(const [u,label] of row)if(label && label===directWinterCupLabel(units?.[u]))labels.add(label);
+      });
+      return [...labels];
+    }
+    let pendingWinterCups=null, winterCupReceipt=null;
+    function currentCupReceipt(){
+      return winterCupReceipt && winterCupReceipt.orderId===state.currentOrderId && winterCupReceipt.userId===state.completeOrderOwnerUserId
+        ? winterCupReceipt.text : '';
+    }
+    function confirmedWinterCupLabels(request,confirmed,userId){
+      if(!confirmed?.id || request.orderId!==confirmed.id || request.userId!==userId ||
+          confirmed.userId!==userId || !Array.isArray(confirmed.items))return [];
+      const actual=new Set(confirmed.items.map(directWinterCupLabel).filter(Boolean));
+      return request.labels.filter(label=>actual.has(label));
+    }
+    async function saveConfirmedWinterCups({labels,orderId,userId,access}){
+      const receipt={orderId,userId,text:'주문 접수 완료 · 개인컵 등록 확인 중입니다. 화면을 나가면 개인설정에서 등록 여부를 확인해주세요.'};
+      winterCupReceipt=receipt;
+      const current=()=>winterCupReceipt===receipt && state.currentView==='ORDER_COMPLETE' &&
+        state.currentOrderId===orderId && String(getOwnSettingsTargetUser()?.id)===String(userId);
+      const update=()=>{
+        const status=app.querySelector('[data-cup-receipt]');
+        if(current()&&status)status.textContent=receipt.text;
+      };
       try{
-        if(!profileStore)throw new Error('연결 확인 필요');
-        const result=await saveActiveProfile({userId:String(user.id),changes:{},appendPersonalTumblers:[{id:uid('personal_tumbler'),label,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()}],isCurrent:()=>context===ownSettingsContextKey()});
-        if(context!==ownSettingsContextKey())return;const current=getUserById(user.id);if(current)current.personalTumblers=result.personalTumblers;
-        const currentItem=state.orderItems[index],target=currentItem&&(Number(currentItem.quantity||1)>1?winterCupUnits(currentItem,index)[u]:currentItem),options=getOrderTumblerOptions(user.id),matched=options.find(option=>option.kind==='personal'&&option.label===label);
-        if(target&&matched&&String(target.assignedTumblerCustomInfo||target.assignedTumblerLabel||'').trim()===label){applyTumblerSelectionToItem(target,String(matched.id||matched.label),options,getOrderUserBaseTumblerInfo(user.id));if(Number(currentItem.quantity||1)>1)syncGroupedCupItemPrimary(index);else syncSingleOrderItemChoiceFromItem(index);promoted=true;}
-      }catch(error){if(context===ownSettingsContextKey())showMessage(ownSettingsSaveError(error));}
-      finally{winterCupRegistrationBusy=false;if(context===ownSettingsContextKey())updateWinterCupSelector(index,promoted);}
+        update();
+        if(!current()||profileAccess!==access||!hasProfileAccess(getOwnSettingsTargetUser()))throw new Error('profile');
+        const now=new Date().toISOString();
+        const result=await saveActiveProfile({userId:String(userId),changes:{},appendPersonalTumblers:labels.map(label=>({
+          id:uid('personal_tumbler'),label,createdAt:now,updatedAt:now
+        })),isCurrent:current});
+        if(current()&&profileAccess===access){
+          getOwnSettingsTargetUser().personalTumblers=result.personalTumblers;
+          receipt.text='개인컵 등록을 확인했습니다.';
+        }
+      }catch(error){
+        receipt.text='주문은 접수되었습니다. 개인컵 등록은 확인되지 않았습니다. 개인설정에서 확인해주세요.';
+      }
+      update();
     }
 
     function updateWinterMenuPreparationView(index){
@@ -14710,7 +14929,7 @@ window.HaetsalSharedStore = (function(){
         state.winterOrderReview = winterOrderReviewKey(); requestOrderScrollRestore(); render(); return;
       }else if(/^winter-cup-(kind|count|all|replace-confirm|replace-cancel|recovery)$/.test(action)){
         await handleWinterCupAction(btn);return;
-      }else if(action==='winter-register-cup'){await registerWinterDirectCup(btn);return;}
+      }else if(action==='winter-register-cup'){chooseWinterCupConsent(btn);return;}
       const input = getOrderMenuInputElement(index);
       updateOrderMenuSuggestions(index, isOrderItemMenuSelectionValid(state.orderItems[index]) ? '' : (input ? input.value : ''));
       const panel=app.querySelector('.order-menu-suggestion-list[data-index="'+index+'"]');
@@ -16614,6 +16833,18 @@ window.HaetsalSharedStore = (function(){
 
     let couponHistoryRenderSnapshot = null;
     let ownHistoryPageState = null;
+    let ownHistoryVisit = null;
+    function ownHistoryOwner(){
+      if(!state.ocShowHistory || !ownHistoryVisit || ownHistoryVisit.context !== ownSettingsContextKey()) return '';
+      const user = getOwnSettingsTargetUser();
+      return hasProfileAccess(user) && ownHistoryVisit.id === String(user.id) ? ownHistoryVisit.id : '';
+    }
+    function clearOwnHistoryVisit(){
+      ownHistoryVisit = null;
+      ownHistoryPageState = null;
+      state.ocShowHistory = false;
+      state.ownHistoryDetailOrderId = '';
+    }
 
     function getOwnHistoryPage(userId){
       const scope = JSON.stringify([String(userId || ''), window.firebaseAuthUser && window.firebaseAuthUser.uid || '', state.appRole, state.userCouponHistoryGeneration || 0]);
@@ -16717,7 +16948,7 @@ window.HaetsalSharedStore = (function(){
       if(state.ocShowHistory && !state.ownHistoryDetailOrderId){
         const retainedRows = positions.filter(position => position.anchor && position.anchor.attribute === 'data-own-history-id').map(position => position.anchor);
         if(retainedRows.length){
-          const order = getOrderById(state.currentOrderId);
+          const order = state.currentView === 'ORDER_MAIN' ? null : getOrderById(state.currentOrderId);
           const userId = order ? order.userId : state.selectedUserId;
           const history = getCombinedHistory(userId, undefined, true);
           historySnapshot = { userId:String(userId || ''), rows:history, matches:() => scope() === identity };
@@ -16798,14 +17029,18 @@ window.HaetsalSharedStore = (function(){
       const opts = options || {};
       const paginated = opts.paginate === true;
       const getSessionKey = () => String(state.userCouponHistoryGeneration || 0) + ':' + String(state.appRole || '') + ':' + String(window.firebaseAuthUser && window.firebaseAuthUser.uid || '');
-      const sessionKey = getSessionKey();
+      const visit = opts.visit;
+      const sessionKey = getSessionKey() + (visit ? ':self:' + visit.context : '');
       state.userCouponHistoryLoadStateByUserId = state.userCouponHistoryLoadStateByUserId || {};
       state.userCouponHistoryPageStateByUserId = state.userCouponHistoryPageStateByUserId || {};
       const loadStates = paginated ? state.userCouponHistoryPageStateByUserId : state.userCouponHistoryLoadStateByUserId;
       const stored = loadStates[targetUserId] || {};
       const previous = paginated && stored.sessionKey !== sessionKey ? {} : stored;
       const previousLoadedAt = Number(previous.loadedAt || 0);
-      if(previous.loading) return false;
+      if(previous.loading && (!visit || previous.visit === visit)) return false;
+      if(visit && previous.loading && previous.visit !== visit){
+        loadStates[targetUserId] = { ...previous, loading:false };
+      }
       const append = paginated && opts.nextPage === true && !!previousLoadedAt;
       if(append && !previous.hasMore) return true;
       const cacheMs = opts.force ? ORDER_USER_COUPON_HISTORY_FORCE_CACHE_MS : ORDER_USER_COUPON_HISTORY_CACHE_MS;
@@ -16815,13 +17050,13 @@ window.HaetsalSharedStore = (function(){
         }
         return true;
       }
-      const requestState = { ...previous, loading:true, loadedAt:previousLoadedAt, error:'', sessionKey };
+      const requestState = { ...previous, loading:true, loadedAt:previousLoadedAt, error:'', sessionKey, visit };
       loadStates[targetUserId] = requestState;
       const isCurrentRequest = () => {
         if(!paginated) return true;
         const historyOrder = getOrderById(state.currentOrderId);
-        const activeUserId = String(state.historyUserId || (state.ocShowHistory && ((historyOrder && historyOrder.userId) || state.selectedUserId)) || '');
-        return loadStates === state.userCouponHistoryPageStateByUserId && loadStates[targetUserId] === requestState && getSessionKey() === sessionKey && activeUserId === targetUserId;
+        const activeUserId = visit ? (visit === ownHistoryVisit ? ownHistoryOwner() : '') : String(state.historyUserId || (state.ocShowHistory && ((historyOrder && historyOrder.userId) || state.selectedUserId)) || '');
+        return loadStates === state.userCouponHistoryPageStateByUserId && loadStates[targetUserId] === requestState && getSessionKey() + (visit ? ':self:' + visit.context : '') === sessionKey && activeUserId === targetUserId;
       };
       try{
         const targetUser = getUserById(targetUserId);
@@ -26820,16 +27055,16 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
       const hasRentOptions = options.some(option => option.kind === 'rent');
       const showPersonalEdit = !!(item && item.showPersonalTumblerEdit);
       const directSelected = selectedValue === ORDER_DIRECT_INPUT_VALUE || kind === 'direct' || showPersonalEdit;
-      const showDirectInput = !hasPersonal || directSelected || showPersonalEdit;
+      const showDirectInput = kind!=='personal' && kind!=='rent' && (!hasPersonal || directSelected || showPersonalEdit);
       const inputValue = showPersonalEdit && !directInputValue ? baseInfo : directInputValue;
-      const showSaveChoice = shouldShowOrderTumblerSaveChoice(inputValue, baseInfo);
+
       const selectedUser = getUserById(state.selectedUserId);
       const canRentTumbler = isStaffMemberUser(selectedUser);
       const renderSingleTumblerOption = option => {
         const rawValue = String(option.id || option.label || '');
         const isSelected = selectedValue && selectedValue === rawValue;
         const optionClass = getOrderTumblerOptionClass(option);
-        const selectButton = `<button type="button" class="order-group-cup-option ${optionClass} ${isSelected ? 'active' : ''}" data-action="select-order-item-tumbler" data-index="${index}" data-value="${escapeHtml(rawValue)}">${escapeHtml(option.label)}${isSelected ? ' ✓' : ''}</button>`;
+        const selectButton = `<button type="button" class="order-group-cup-option ${optionClass} ${isSelected ? 'active' : ''}" data-action="select-order-item-tumbler" aria-pressed="${!!isSelected}" data-index="${index}" data-value="${escapeHtml(rawValue)}">${escapeHtml(option.label)}${isSelected ? ' ✓' : ''}</button>`;
         if(option.kind === 'personal'){
           return selectButton;
         }
@@ -26861,11 +27096,7 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
               ${showDirectInput ? `
                 <div class="order-single-direct-area ${showPersonalEdit ? 'personal-edit-open' : 'always-visible'}">
                   <input class="order-tumbler-direct-input" type="text" autocomplete="off" placeholder="개인텀블러 확인을 위한 정보를 입력하세요. 예: 베이지색, 이름 스티커, 아이스 2번 등" value="${escapeHtml(inputValue)}" data-order-item-field="assignedTumblerCustomInfo" data-index="${index}" data-base-info="${escapeHtml(baseInfo)}">
-                  <div class="order-tumbler-save-choice-note ${showSaveChoice ? '' : 'hidden'}">새 텀블러 정보를 이번 주문에만 사용할지, 기본 정보로 저장할지 선택해주세요.</div>
-                  <div class="order-tumbler-save-mode-row ${showSaveChoice ? '' : 'hidden'}">
-                    <button type="button" class="btn ${!state.isTumblerPermanent ? 'btn-emerald' : 'btn-outline'}" data-action="set-tumbler-save-mode" data-value="TEMP">이번만 변경</button>
-                    <button type="button" class="btn ${state.isTumblerPermanent ? 'btn-emerald' : 'btn-outline'}" data-action="set-tumbler-save-mode" data-value="SAVE">기본 정보로 저장</button>
-                  </div>
+
                 </div>
               ` : ''}
             </div>
@@ -27035,7 +27266,7 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
         return String((state.orderItems && state.orderItems[idx] && state.orderItems[idx].itemMemo) || '');
       }
       if(id === 'orderMemo') return String(state.orderMemo || '');
-      if(id === 'tempLocation') return String(state.tempLocation || '');
+      if(id === 'tempLocation') return String(currentLocationDraft()?.value || '');
       const el = document.getElementById(id);
       return el ? String(el.value || '') : '';
     }
@@ -27072,7 +27303,9 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
         const el = document.getElementById('orderMemo');
         if(el) el.value = nextValue;
       }else if(id === 'tempLocation'){
-        state.tempLocation = nextValue;
+        const draft = currentLocationDraft();
+        if(!draft)return;
+        draft.value = nextValue;
         const el = document.getElementById('tempLocation');
         if(el) el.value = nextValue;
       }else{
@@ -27688,7 +27921,7 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
       if(app.querySelector('.w3-form')){
         if(orderHasStoreCupItem() && state.deliveryType==='DELIVERY')state.deliveryType='PICKUP';
         const section=app.querySelector('.order-receive-section');
-        if(section)section.innerHTML=`<div class="w3-pickup order-delivery-buttons" role="group" aria-label="수령 방법">${renderWinterReceiveButtons()}</div>${state.deliveryType==='DELIVERY'?`<div class="inline-info"><span>배달 장소: ${escapeHtml(state.tempLocation||'장소를 설정해주세요')}</span><button type="button" data-action="open-location-modal">변경</button></div>`:''}`;
+        if(section)section.innerHTML=`<div class="w3-pickup order-delivery-buttons" role="group" aria-label="수령 방법">${renderWinterReceiveButtons()}</div>${renderWinterLocations()}`;
         return;
       }
       const buttons = app.querySelector('.order-delivery-buttons');
@@ -27771,6 +28004,7 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
       orderRentDraftGeneration += 1;
       winterPickerState.clear();
       winterMenuView.clear();
+      winterCupView.clear();winterCupReplace.clear();winterRegistrations.clear();pendingWinterCups=null;winterCupReceipt=null;
       releasePendingOrderTumblerReservations();
       state.selectedUserId = null;
       state.searchTerm = '';
@@ -27783,6 +28017,7 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
       state.orderMemo = '';
       state.cupType = 'TUMBLER';
       state.deliveryType = 'PICKUP';
+      orderLocationDraft = null;
       state.tempLocation = '';
       state.tempTumblerInfo = '';
       state.overdueTumblerAction = '';
@@ -33029,6 +33264,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
     }
     function selectUser(user){
       clearOwnSettingsDraft();
+      winterRegistrations.clear();pendingWinterCups=null;winterCupReceipt=null;
       const profilePrefix=String(user.id || '')+':';
       for(const key of winterPickerState.keys())if(key.startsWith(profilePrefix))winterPickerState.delete(key);
       for(const key of winterMenuView.keys())if(key.startsWith(profilePrefix))winterMenuView.delete(key);
@@ -33126,7 +33362,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
       }
     }
 
-    async function handleFinalOrder(userId, qty, memoText, proxyMode=false){
+    async function handleFinalOrder(userId, qty, memoText, proxyMode=false, bindCups=null){
       // Snapshot the reviewed draft before the first asynchronous check.
       const draft = !proxyMode && state.currentView === 'ORDER_MAIN' ? {
         deliveryType:state.deliveryType, tempLocation:state.tempLocation, tempTumblerInfo:state.tempTumblerInfo,
@@ -33375,7 +33611,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
           state.ocShowHistory = false;
         }
         render();
-        return;
+        return committedOrder;
       }
       if(!pendingResolution || pendingResolution.allowNewOrder !== true){
         showMessage('제작대기 저장 실패');
@@ -33547,6 +33783,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
         source:'order-created',
         prepareOnly:true
       });
+      if(bindCups)bindCups(order);
       const liveCreateResult = await saveNewOrderLiveDocumentWithRetry(order, 'order-created', {
         couponMutation:{
           userId:String(user.id || ''),
@@ -33646,6 +33883,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
       state.ocShowSettings = false;
       state.ocShowHistory = false;
       render();
+      return liveCreateResult.order;
       }finally{
         state.isSubmittingOrder = false;
         state.submittingOrderUserId = '';
@@ -42882,6 +43120,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
           <div class="complete-wrap">
             <div style="font-size:40px;color:#10b981">✅</div>
             <div class="complete-title">접수가 완료되었습니다.</div>
+            <div role="status" data-cup-receipt>${escapeHtml(currentCupReceipt())}</div>
             <div class="order-complete-action-row">
               <button class="btn btn-rose" data-action="cancel-and-edit-current-order">🗑️ 주문 취소하기</button>
               <button class="btn btn-blue" data-action="edit-current-order">✏️ 주문 수정하기</button>
@@ -46229,6 +46468,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
     }
 
     function renderModals(){
+      if(state.ocShowHistory && !ownHistoryOwner()) clearOwnHistoryVisit();
       let html = '';
 
       html += renderSettingsPanelModal();
@@ -46327,13 +46567,15 @@ body.mobile-tablet-device .pos-keyboard-btn{
         `);
       }
 
+      if(state.showLocationModal && !currentLocationDraft()){ state.showLocationModal=false; orderLocationDraft=null; }
       if(state.showLocationModal){
+        const draft = currentLocationDraft();
         html += modalShell(`
           <div class="modal-head"><h3>🚚 배달 장소 변경</h3><button class="modal-close" data-action="close-location-modal">❌</button></div>
-          <div class="field"><div class="pos-keyboard-wrap"><input id="tempLocation" class="input" type="text" placeholder="예: 교무실, 1-2반" value="${escapeHtml(state.tempLocation)}"></div></div>
+          <div class="field"><div class="pos-keyboard-wrap"><input id="tempLocation" aria-label="배달 장소" class="input" type="text" placeholder="예: 교무실, 1-2반" value="${escapeHtml(draft.value)}"></div></div>
           <div class="row">
-            <button class="btn ${!state.isLocationPermanent ? 'btn-amber' : 'btn-outline'}" data-action="set-location-save-mode" data-value="TEMP">이번만 변경</button>
-            <button class="btn ${state.isLocationPermanent ? 'btn-amber' : 'btn-outline'}" data-action="set-location-save-mode" data-value="SAVE">기본 배달지로 저장</button>
+            <button class="btn ${!draft.permanent ? 'btn-amber' : 'btn-outline'}" data-action="set-location-save-mode" data-value="TEMP" aria-pressed="${!draft.permanent}">이번만 변경</button>
+            <button class="btn ${draft.permanent ? 'btn-amber' : 'btn-outline'}" data-action="set-location-save-mode" data-value="SAVE" aria-pressed="${draft.permanent}">기본 배달지로 저장</button>
           </div>
           <button class="btn btn-dark" style="width:100%;margin-top:16px" data-action="confirm-location-modal">확인 (적용)</button>
         `);
@@ -46420,8 +46662,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
       }
 
       if(state.ocShowHistory){
-        const order = getOrderById(state.currentOrderId);
-        const historyUserId = order ? order.userId : state.selectedUserId;
+        const historyUserId = ownHistoryOwner();
         const fullHistory = historyUserId ? getCombinedHistoryForRender(historyUserId) : [];
         const history = getOwnHistoryVisibleRows(fullHistory, historyUserId);
         const hasEarlierHistory = hasEarlierHistoryRows(fullHistory, history);
@@ -46451,7 +46692,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
               </div>
             `).join('')}
           </div>
-          ${history.length < fullHistory.length || historyLoadState.hasMore ? (hasEarlierHistory ? `<span style="display:inline-flex;flex-wrap:wrap;width:100%;gap:8px;margin-top:12px"><button class="btn btn-outline" style="flex:1 0 auto;max-width:100%" data-action="show-more-own-history" ${historyLoadState.loading ? 'disabled' : ''}>이전 기록 15건 더보기</button><button class="btn btn-outline" data-action="show-latest-own-history" aria-label="최신 기록 보기">최신</button></span>` : `<button class="btn btn-outline" style="width:100%;margin-top:12px" data-action="show-more-own-history" ${historyLoadState.loading ? 'disabled' : ''}>이전 기록 15건 더보기</button>`) : (history.length ? '<div class="center muted" style="padding:12px 4px 0;font-size:12px;font-weight:800">전체 기록을 모두 불러왔습니다.</div>' : '')}
+          ${history.length < fullHistory.length || historyLoadState.hasMore ? (hasEarlierHistory ? `<span style="display:inline-flex;flex-wrap:wrap;width:100%;gap:8px;margin-top:12px"><button class="btn btn-outline" style="flex:1 0 auto;max-width:100%" data-action="show-more-own-history" ${historyLoadState.loading ? 'disabled' : ''}>이전 기록 10건 더보기</button><button class="btn btn-outline" data-action="show-latest-own-history" aria-label="최신 기록 보기">최신</button></span>` : `<button class="btn btn-outline" style="width:100%;margin-top:12px" data-action="show-more-own-history" ${historyLoadState.loading ? 'disabled' : ''}>이전 기록 10건 더보기</button>`) : (history.length ? '<div class="center muted" style="padding:12px 4px 0;font-size:12px;font-weight:800">전체 기록을 모두 불러왔습니다.</div>' : '')}
           `}
         `, 'large tall');
       }
@@ -46550,7 +46791,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
                 </div>
               `).join('')}
             </div>
-            ${historyPageState.hasMore ? `<button class="btn btn-outline" style="width:100%;margin-top:12px" data-action="show-more-own-history" ${historyPageState.loading ? 'disabled' : ''}>이전 기록 15건 더보기</button>` : ''}
+            ${historyPageState.hasMore ? `<button class="btn btn-outline" style="width:100%;margin-top:12px" data-action="show-more-admin-history" ${historyPageState.loading ? 'disabled' : ''}>이전 기록 15건 더보기</button>` : ''}
             `}
           `}
         `, 'large tall');
@@ -47064,7 +47305,6 @@ body.mobile-tablet-device .pos-keyboard-btn{
       if(t.dataset && t.dataset.orderItemField === 'assignedTumblerCustomInfo'){
         orderRentDraftGeneration += 1;
         updateOrderItemDirectTumblerInfo(Number(t.dataset.index || 0), t.value);
-        updateOrderTumblerSaveChoiceVisibility(t);
         updateWinterCupRegistrationView(Number(t.dataset.index || 0));
         return;
       }
@@ -47116,7 +47356,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
       if(t.id === 'selfRegDept'){ state.selfRegData.dept = t.value; return; }
       if(t.id === 'selfRegLocation'){ state.selfRegData.defaultLocation = t.value; return; }
       if(t.id === 'selfRegTumbler'){ state.selfRegData.tumblerInfo = t.value; return; }
-      if(t.id === 'tempLocation'){ state.tempLocation = t.value; return; }
+      if(t.id === 'tempLocation'){ const draft=currentLocationDraft();if(draft)draft.value=t.value;return; }
       if(t.id === 'tempTumblerInfo'){ state.tempTumblerInfo = t.value; return; }
       if(t.id === 'userPwInput'){ state.userPwInput = t.value; return; }
       if(t.id === 'rejectReasonText'){ state.rejectReasonText = t.value; return; }
@@ -48619,25 +48859,50 @@ body.mobile-tablet-device .pos-keyboard-btn{
         state.deliveryType = value;
         if(app.querySelector('.w3-form'))updateOrderReceiveSectionView();else render();
       }
+      else if(action === 'choose-order-location'){
+        if(!btn.isConnected || state.deliveryType!=='DELIVERY') return;
+        const place = cleanOrderLocation(btn.dataset.location);
+        if(!place || (place!==cleanOrderLocation(getUserById(state.selectedUserId)?.defaultLocation) && place!==cleanOrderLocation(state.tempLocation)))return;
+        if(place!==cleanOrderLocation(state.tempLocation)){
+          state.tempLocation = place;
+          state.isLocationPermanent = false;
+          updateOrderReceiveSectionView();
+          app.querySelector('.w3-locations [aria-pressed="true"]')?.focus({preventScroll:true});
+        }
+      }
       else if(action === 'open-location-modal'){
+        orderLocationDraft = { context:ownSettingsContextKey(), value:state.tempLocation, permanent:false };
         state.showLocationModal = true;
-        render();
+        modalRoot.innerHTML = renderModals();
+        modalRoot.querySelector('#tempLocation')?.focus();
       }
       else if(action === 'close-location-modal'){
+        orderLocationDraft = null;
         state.showLocationModal = false;
-        render();
+        modalRoot.innerHTML = renderModals();
+        app.querySelector('[data-action="open-location-modal"]')?.focus({preventScroll:true});
       }
       else if(action === 'set-location-save-mode'){
-        state.isLocationPermanent = btn.dataset.value === 'SAVE';
-        render();
+        const draft = currentLocationDraft();
+        if(!draft) return;
+        draft.permanent = btn.dataset.value === 'SAVE';
+        modalRoot.innerHTML = renderModals();
+        modalRoot.querySelector('[data-action="set-location-save-mode"][aria-pressed="true"]')?.focus({preventScroll:true});
       }
       else if(action === 'confirm-location-modal'){
-        if(!String(state.tempLocation || '').trim()){
+        const draft = currentLocationDraft();
+        if(!draft || state.deliveryType!=='DELIVERY') return;
+        if(!cleanOrderLocation(draft.value)){
           showMessage('배달 장소를 입력해주세요.');
           return;
         }
+        state.tempLocation = cleanOrderLocation(draft.value);
+        state.isLocationPermanent = draft.permanent;
+        orderLocationDraft = null;
         state.showLocationModal = false;
-        render();
+        modalRoot.innerHTML = renderModals();
+        updateOrderReceiveSectionView();
+        app.querySelector('.w3-locations [aria-pressed="true"]')?.focus({preventScroll:true});
       }
       else if(action === 'open-tumbler-modal'){
         state.showTumblerModal = true;
@@ -48897,7 +49162,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
       else if(action === 'add-order-item'){
         ensureOrderItemsRuntime();
         state.orderItems = [...state.orderItems, createDefaultOrderItem()];
-        winterPickerState.delete(winterViewKey(state.orderItems.length-1));winterMenuView.delete(winterViewKey(state.orderItems.length-1));
+        winterPickerState.delete(winterViewKey(state.orderItems.length-1));winterMenuView.delete(winterViewKey(state.orderItems.length-1));winterCupView.delete(winterViewKey(state.orderItems.length-1));winterCupReplace.delete(winterViewKey(state.orderItems.length-1));
         state.expandedOrderItemIndex = state.orderItems.length - 1;
         autoAssignOrderItemTumblers();
         requestOrderScrollRestore();
@@ -48916,7 +49181,10 @@ body.mobile-tablet-device .pos-keyboard-btn{
         const scrollSnapshot = captureOrderScrollPosition();
         ensureOrderItemsRuntime();
         if(!(await releaseOrderItemAutoRentTumbler(idx, true)).ok) return false;
-        if(state.orderItems.length > 1) state.orderItems = state.orderItems.filter((_, itemIndex) => itemIndex !== idx);
+        if(state.orderItems.length > 1){
+          state.orderItems = state.orderItems.filter((_, itemIndex) => itemIndex !== idx);
+          removeWinterCupRow(idx);
+        }
         winterPickerState.clear();winterMenuView.clear();
         if(Number(state.expandedOrderItemIndex) === idx){
           state.expandedOrderItemIndex = Math.min(idx, state.orderItems.length - 1);
@@ -48971,7 +49239,29 @@ body.mobile-tablet-device .pos-keyboard-btn{
         btn.disabled=true;btn.setAttribute('aria-busy','true');btn.textContent='접수 중…';
         const closeButtons=Array.from(modalRoot.querySelectorAll('[data-action="winter-review-close"]'));
         closeButtons.forEach(node=>node.disabled=true);
-        try{await handleFinalOrder(state.selectedUserId, Number(getOrderTotalQuantityFromItems(state.orderItems) || 1), state.showMemoInput ? state.orderMemo : '', false);}
+        try{
+          const userId=state.selectedUserId;
+          const labels=requestedWinterCups(state.orderItems),access=profileAccess;
+          // Recovery may only narrow the original consent, never grant it for a new draft.
+          if(pendingWinterCups?.userId===userId){
+            pendingWinterCups.labels=pendingWinterCups.labels.filter(label=>labels.includes(label));
+          }
+          const confirmed=await handleFinalOrder(userId, Number(getOrderTotalQuantityFromItems(state.orderItems) || 1), state.showMemoInput ? state.orderMemo : '', false,order=>{
+            if(userId!==state.selectedUserId)return;
+            const used=new Set(order.items.map(directWinterCupLabel).filter(Boolean));
+            pendingWinterCups={orderId:order.id,userId,access,labels:labels.filter(value=>used.has(value))};
+          });
+          const orderId=confirmed?.id;
+          if(orderId && state.currentView==='ORDER_COMPLETE' && state.currentOrderId===orderId){
+            winterRegistrations.clear();
+            const request=pendingWinterCups;
+            pendingWinterCups=null;
+            if(request?.labels.length){
+              const labels=confirmedWinterCupLabels(request,confirmed,userId);
+              if(labels.length)void saveConfirmedWinterCups({...request,labels});
+            }
+          }
+        }
         finally{
           winterFinalSubmissionBusy=false;
           closeButtons.forEach(node=>{if(node.isConnected)node.disabled=false;});
@@ -49013,28 +49303,38 @@ body.mobile-tablet-device .pos-keyboard-btn{
         await handleSaveOwnSettings();
       }
       else if(action === 'open-own-history'){
-        if(!requestProfileAccess(btn))return;
+        const user = getOwnSettingsTargetUser();
+        if(!user || !btn.isConnected || (btn.dataset.userId && btn.dataset.userId !== String(user.id))) return;
+        if(!requestProfileAccess(btn)) return;
+        const historyUserId = String(user.id);
+        ownHistoryVisit = {id:historyUserId, context:ownSettingsContextKey()};
         ownHistoryPageState = null;
         state.ocShowHistory = true;
         state.ownHistoryVisibleCount = 5;
         state.ownHistoryDetailOrderId = '';
-        render();
-        const historyOrder = getOrderById(state.currentOrderId);
-        const historyUserId = String((historyOrder && historyOrder.userId) || state.selectedUserId || '').trim();
-        if(historyUserId){
-          hydrateUserCouponHistorySources(historyUserId, { renderAfter:true, backfill:false, paginate:true }).catch(error => {
+        modalRoot.innerHTML = renderModals();
+        setupAutoReturn();
+        modalRoot.querySelector('[data-action="close-own-history"]')?.focus({preventScroll:true});
+        if(ownHistoryOwner()){
+          hydrateUserCouponHistorySources(historyUserId, { renderAfter:true, backfill:false, paginate:true, visit:ownHistoryVisit }).catch(error => {
             console.warn('사용자 과거 기록 불러오기 실패', error);
           });
         }
       }
+      else if(action === 'show-more-admin-history'){
+        const userId = String(state.historyUserId || '');
+        if(userId && state.appRole === 'ADMIN' && !state.ocShowHistory && btn.isConnected){
+          hydrateUserCouponHistorySources(userId,{renderAfter:true,backfill:false,paginate:true,nextPage:true});
+        }
+      }
       else if(action === 'show-more-own-history'){
-        const historyOrder = getOrderById(state.currentOrderId);
-        const historyUserId = String(state.historyUserId || (historyOrder && historyOrder.userId) || state.selectedUserId || '');
+        const historyUserId = ownHistoryOwner();
+        if(!historyUserId) return;
         const pageState = state.userCouponHistoryPageStateByUserId[historyUserId] || {};
         if(pageState.loading) return;
         const modal = btn.closest('.modal');
         const previousScrollTop = modal ? modal.scrollTop : 0;
-        state.ownHistoryVisibleCount = Math.max(5, Number(state.ownHistoryVisibleCount || 5)) + 15;
+        state.ownHistoryVisibleCount = Math.max(5, Number(state.ownHistoryVisibleCount || 5)) + 10;
         const ownPage = getOwnHistoryPage(historyUserId);
         ownPage.requestedCount = state.ownHistoryVisibleCount;
         const restoreScope = getCouponHistoryViewportScope();
@@ -49050,8 +49350,8 @@ body.mobile-tablet-device .pos-keyboard-btn{
             if(nextModal) nextModal.scrollTop = previousScrollTop;
           });
         }
-        if(pageState.hasMore && (state.historyUserId || state.ownHistoryVisibleCount > Number(ownPage.totalCount || 0))){
-          hydrateUserCouponHistorySources(historyUserId, { renderAfter:true, backfill:false, paginate:true, nextPage:true });
+        if(pageState.hasMore && state.ownHistoryVisibleCount > Number(ownPage.totalCount || 0)){
+          hydrateUserCouponHistorySources(historyUserId, { renderAfter:true, backfill:false, paginate:true, nextPage:true, visit:ownHistoryVisit });
         }
       }
       else if(action === 'show-latest-own-history'){
@@ -49079,10 +49379,11 @@ body.mobile-tablet-device .pos-keyboard-btn{
         });
       }
       else if(action === 'close-own-history'){
-        ownHistoryPageState = null;
-        state.ocShowHistory = false;
-        state.ownHistoryDetailOrderId = '';
-        render();
+        const restore = ownHistoryOwner();
+        clearOwnHistoryVisit();
+        modalRoot.innerHTML = renderModals();
+        setupAutoReturn();
+        if(restore) app.querySelector('[data-action="open-own-history"]')?.focus({preventScroll:true});
       }
       else if(action === 'go-dashboard'){
         state.currentView = state.appRole === 'ADMIN' ? 'ADMIN_DASHBOARD' : 'MANAGER_DASHBOARD';
