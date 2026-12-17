@@ -11521,15 +11521,6 @@ window.HaetsalViewRestore = (function(){
 #order-screen .w3-form :is(.desk-cart,.desk-pack,.drink-picture){display:none}
 #order-screen .w3-form .drink-picture{pointer-events:none;flex:none}
 #order-screen .w3-form .drink-picture svg{stroke:#27493c;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;fill:none}
-.w3-form .glass-hazelnut{--cup-tone:#c68d53;--cup-layer:#814827}
-.w3-form .glass-vanilla{--cup-tone:#fff2c7;--cup-layer:#d29a58}
-.w3-form .glass-caramel{--cup-tone:#e6ae62;--cup-layer:#a86530}
-.w3-form .glass-matcha{--cup-tone:#94ba66;--cup-layer:#e0edb6}
-.w3-form .glass-lime{--cup-tone:#e3f7ac;--cup-layer:#9bce54}
-.w3-form .glass-taro{--cup-tone:#dfcbf5;--cup-layer:#b898dc}
-.w3-form .glass-earl{--cup-tone:#efd4b3;--cup-layer:#bc8b5d}
-.w3-form .glass-peach{--cup-tone:#f7bb62;--cup-layer:#e0863a}
-
 /* The text has first claim on the original button width. No added row height. */
 @media (max-width:699px) {
   #order-screen .w3-form .drink-label{display:flex;width:100%;align-items:center}
@@ -11636,15 +11627,6 @@ window.HaetsalViewRestore = (function(){
 </section>
 <svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true">
 <symbol id="w3-goldStar" viewBox="0 0 24 24"><path d="M12 1.7l3.14 6.56 7.25 1-5.24 5.1 1.26 7.17-6.41-3.4-6.41 3.4 1.26-7.17-5.24-5.1 7.25-1z"/></symbol>
-<symbol id="w3-drink-glass" viewBox="0 0 48 48">
-  <path d="M28 19 34 4h6" stroke-width="2.5"/>
-  <path d="M9 10h29l-4 31q-11 5-21 0z" fill="#fff9ea"/>
-  <path d="M11 16q7-3 13 0t12 0l-3 24q-10 4-19 0z" fill="var(--cup-tone)" stroke="none"/>
-  <path d="M13 28q6 3 11 0t10 0l-1 12q-10 4-19 0z" fill="var(--cup-layer)" stroke="none"/>
-  <path d="m16 13 6 2-2 6-6-2zm10 6 6-2 2 6-6 2z" fill="#fff" fill-opacity=".65" stroke="#fff" stroke-width="1.1"/>
-  <ellipse cx="23.5" cy="10" rx="14.5" ry="3" fill="var(--cup-tone)"/>
-  <path d="m16 24 1 12" stroke="#fff9ed" stroke-width="2"/>
-</symbol>
 <symbol id="w3-ico-coffee" viewBox="0 0 48 48">
  <path d="M16 12c5-5-4-4 1-10m6 10c4-5-4-4 0-9" stroke="#a56931" stroke-width="1.9"/>
  <path d="M35 21c14-5 12 12-2 11" stroke-width="2.3"/>
@@ -12195,8 +12177,8 @@ window.HaetsalFullscreen = (function(){
 </script>
 <script>
 window.HaetsalRuntimeGuard = (function(){
-  const APP_BUILD_NUMBER = 202612180130;
-  const APP_BUILD_LABEL = '20261218_0130';
+  const APP_BUILD_NUMBER = 202612180155;
+  const APP_BUILD_LABEL = '20261218_0155';
   const WRITE_SCHEMA_VERSION = 5;
   const IDLE_LIMIT_MS = 3 * 60 * 60 * 1000;
   const realtimeUnsubscribers = new Set();
@@ -14724,26 +14706,165 @@ window.HaetsalSharedStore = (function(){
       const footer=app.querySelector('.w3-order-footer');
       if(footer)footer.hidden=browsing;
     }
-    // V1 uses the catalogue name as the key. These are illustrations only.
-    function winterMenuPicture(name,group){
-      const key=normalizeOrderMenuSearchText(name);
-      let icon='';
-      if(key==='아메리카노')icon='ico-coffee';
-      else if(key==='헤이즐넛아메리카노')icon='glass-hazelnut';
-      else if(key==='바닐라라떼')icon='glass-vanilla';
-      else if(key==='카라멜마끼아또')icon='glass-caramel';
-      else if(key==='말차라떼'||key==='녹차라떼')icon='glass-matcha';
-      else if(key==='쿨라임에이드')icon='glass-lime';
-      else if(key==='얼그레이밀크티')icon='glass-earl';
-      else if(key==='타로밀크티')icon='glass-taro';
-      else if(key==='아이스티')icon='glass-peach';
-      else if(key==='유자민트티')icon='ico-tea';
-      else if(key==='딸기스무디')icon='ico-smoothie';
-      else if(key==='카페라떼')icon='ico-latte';
-      if(!icon)icon=winterCategoryIcon(group);
-      const glass=icon.startsWith('glass-');
-      return '<span class="drink-picture '+icon+'" aria-hidden="true">'+winterIcon(glass?'drink-glass':icon)+'</span>';
-    }
+    // Menu artwork only. All shapes, colours and accents are local constants.
+    // Never interpolate catalogue strings into SVG or substitute a category picture.
+    const winterMenuPicture = (() => {
+      const cache = new Map();
+      const path = (d,fill='none',stroke='none',width=1.3) =>
+        `<path d="${d}" fill="${fill}" stroke="${stroke}" stroke-width="${width}"/>`;
+      const dot = (x,y,r,fill) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}" stroke="none"/>`;
+      const ink='#553932', cream='#fffae7', leaf='#50944c', brown='#814024';
+      const leaves=path('M34 33Q24 33 25 26Q33 25 34 33Q35 23 44 24Q43 32 34 33',leaf,'#356138');
+      const citrus = (rind,pulp) => dot(36,36,10,rind)+dot(36,36,8,cream)+dot(36,36,6.6,pulp)
+        +path('M29 36H43M32 30L40 42M32 42L40 30','none',cream,1.5);
+      const grain = path('M36 45Q32 37 40 25','none',brown,2)+path('M35 42Q27 42 27 34Q35 35 35 42M36 36Q29 35 30 28Q37 29 36 36M36 42Q38 35 45 36Q43 43 36 42M38 34Q40 27 46 28Q44 35 38 34M39 29Q34 24 41 20Q44 27 39 29','#efb851','#9b602b');
+      const berries=(a,b)=>leaves+dot(31,35,5,a)+dot(40,35,5,b)+dot(35,41,5,a)+dot(30,34,1.5,cream)+dot(39,34,1.4,cream);
+      const bean=path('M27 38C27 29 43 25 45 34C47 44 29 50 27 38',brown,ink)+path('M29 41C35 41 37 33 43 32','none','#ffc889',1.8);
+      const vanilla=path('M29 45Q36 41 44 26M34 45Q41 41 45 34','none',ink,2.6)
+        +path('M35 33C21 39 24 29 30 30C22 20 33 20 34 27C39 17 46 25 39 30C51 30 45 40 38 34C37 44 28 40 35 33',cream,'#bb8548')+dot(35,31,3,'#f6a326');
+      const honey=path('M29 45L40 30','none','#9c5527',3)+path('M32 29L37 23L46 30L41 37Z','#ffb41f','#954615')
+        +path('M35 27L43 33M33 30L40 36','none',brown,1.7)+path('M42 37Q35 46 42 46Q49 46 42 37','#e99710');
+      const yuzu=citrus('#ec901a','#ffca29'),pomelo=citrus('#f99938','#f66468');
+      const accents = {
+        bean, vanilla, grain, honey, yuzu, pomelo,
+        hazel:path('M27 33Q30 24 40 27Q48 30 44 37L37 45Q25 44 27 33','#c57934',ink)+path('M26 33Q25 24 37 25L42 22L41 27Q48 31 45 37Z',brown,ink)+path('M30 35L33 41','none','#ffcd87',2),
+        caramel:path('M25 34L35 27L45 32L44 42L34 46L25 41Z','#d8791e',brown)+path('M25 34L35 38L45 32L35 27Z','#ffca62',brown)+path('M35 38V45','none',brown),
+        cocoa:path('M24 38L32 24L46 31L38 45Z','#703d2e',ink)+path('M28 31L42 38M39 28L31 42','none','#c18b6c',2),
+        coconut:path('M23 34Q32 23 45 29Q48 45 35 45Q25 44 23 34',brown,ink)+path('M23 34Q31 20 45 29Q37 44 23 34',cream,ink)+path('M28 33Q33 26 41 30Q36 36 28 33','#cfb79e'),
+        peach:leaves+path('M35 32C23 23 21 41 35 46C49 42 49 23 35 32','#ff9f74','#c45b52')+path('M35 32Q39 35 36 41','none','#df6250'),
+        matcha:path('M26 44Q22 27 45 24Q45 45 26 44','#73a740','#376633')+path('M25 45L41 29M32 38V31M35 35H41','none',cream,1.6),
+        straw:leaves+path('M35 46Q16 29 30 29L35 31L41 29Q54 31 35 46','#ed414a','#912238')+path('M31 34h1M39 34h1M35 39h1','none','#ffe78e',2),
+        mango:leaves+path('M27 42C21 26 47 21 45 35Q45 48 27 42','#ffb919','#ce700e')+path('M30 35Q32 30 38 30','none','#fff3ac',2.5),
+        ginger:path('M26 42Q23 36 30 35L29 30Q31 24 36 29L37 33Q42 26 45 32L40 39Q43 47 36 45L33 40Z','#eab774','#976036')+dot(31,30,3,'#ffedaa'),
+        yam:path('M23 40Q31 24 44 28Q48 41 29 45Z','#8f3851',ink)+dot(39,35,7,'#ffc54d'),
+        corn:path('M26 41Q28 23 42 24Q49 31 35 43Z','#ffdb39','#c58616')+path('M31 30L41 36M35 26L44 32M30 37L41 25','none','#d69119')+path('M25 32Q32 36 32 41Q36 35 46 36Q34 49 26 44Z',leaf),
+        sesame:path('M23 36Q36 25 46 36Q43 44 35 45Q25 44 23 36','#454049',ink)+path('M23 36Q34 40 46 36Q43 48 29 45Z','#ceba98',ink)+path('M30 33l2 1M36 31l1 1M39 35l2-1','none',cream,1.5),
+        bolt:path('M38 21L24 36H33L30 47L46 30H37Z','#ffe343','#986017'),
+        lime:citrus('#488e45','#b6dc4b'),grape:berries('#7bb730','#acd949'),berry:berries('#c9233f','#f54d5d'),
+        mint:leaves+path('M32 45Q22 34 36 29Q47 41 32 45','#359e70','#22593f')+path('M31 45L36 32','none','#d4f4b1'),
+        passion:dot(36,36,10,'#7d3854')+dot(36,36,7.8,'#ffbf23')+[[33,33],[39,34],[35,39],[41,38],[30,37]].map(([x,y])=>dot(x,y,1.35,ink)).join(''),
+        apple:leaves+path('M35 32C18 23 26 49 35 44C44 49 52 23 35 32','#e44b34','#9d362c')+dot(31,35,2,'#ffb57e'),
+        spice:citrus('#e36a1e','#ffac31')+path('M25 42L35 22M30 44L40 24','none',brown,3),
+        yogurt:path('M36 24Q15 46 36 46Q55 46 36 24',cream,'#6e93a4')+path('M30 37Q29 42 35 42','none','#8dc7e1',2),
+        earl:leaves+path('M34 31L43 34V45H28V34Z','#99614a',ink)+path('M34 32V23M32 38H39','none','#ffc978',2),
+        taro:dot(33,36,9,'#896352')+dot(38,37,8,'#e1bcff')+path('M34 35l1 1M40 33l1 1M37 40l1 1M42 39l1 1','none','#8a5cab',2),
+        daisy:leaves+Array.from({length:8},(_,i)=>dot(36+Math.round(7*Math.cos(i*Math.PI/4)),35+Math.round(7*Math.sin(i*Math.PI/4)),3.8,'#fffdf4')).join('')+dot(36,35,4.7,'#ffb213')
+      };
+      // [vessel, upper layer, base, ingredient, finishing detail]
+      const drinks = new Map([
+        ['아메리카노','cup','533124','311b18','bean'],
+        ['헤이즐넛아메리카노','ice','95552d','42241b','hazel'],
+        ['헤이즐넛라떼','glass','d99555','fff0c6','hazel'],
+        ['카페라떼','cup','c0874c','f5dfbc','','heart'],
+        ['바닐라라떼','glass','ce945c','fff1bb','vanilla'],
+        ['바닐라빈라떼','cup','f2d7a0','a16a40','vanilla','speck'],
+        ['카라멜라떼','cup','e8aa53','bc6621','caramel'],
+        ['카라멜마끼아또','glass','945027','fff0cc','caramel','drizzle'],
+        ['카라멜초코라떼','glass','eca24a','592c24','cocoa','drizzle'],
+        ['카페모카','cup','673322','472a23','cocoa','foam'],
+        ['오곡라떼','glass','744526','dfbc85','grain','speck'],
+        ['아샷추','ice','46231c','ec983e','peach'],
+        ['코코넛라떼','glass','a96136','fffdf2','coconut'],
+        ['에스프레소','short','321e17','180e09','bean','crema'],
+        ['말차라떼','glass','68903c','e6f4ca','matcha','speck'],
+        ['초코라떼','glass','aa6641','522c25','cocoa','foam'],
+        ['딸기라떼','glass','fffaf0','e73d55','straw'],
+        ['망고라떼','glass','fff6df','fbae16','mango'],
+        ['미숫가루','ice','e4c68d','b68750','grain'],
+        ['꿀생강라떼','glass','f2cf83','fff3d9','ginger','foam'],
+        ['고구마라떼','cup','ffdc7c','d98b34','yam'],
+        ['초당옥수수라떼','glass','fff4cd','ffd335','corn'],
+        ['흑임자라떼','glass','585360','d2c8bf','sesame','speck'],
+        ['큐브라떼','glass','fffaf2','bf865f','','cubes'],
+        ['바닐라큐브라떼','glass','fff1ba','ce985f','vanilla','cubes'],
+        ['얼박사','soda','cff6fd','51bce8','bolt'],
+        ['쿨라임에이드','soda','e7ffb0','83c653','lime'],
+        ['청포도에이드','soda','f5fcbb','b4d62b','grape'],
+        ['오미자에이드','soda','ff9da9','c71340','berry'],
+        ['자몽에이드','soda','ffc49a','fb6858','pomelo'],
+        ['유자에이드','soda','fff6a5','e9940c','yuzu'],
+        ['유자민트에이드','soda','bfefb4','ffbc22','mint','peel'],
+        ['백향과에이드','soda','ffe093','f39704','passion','pips'],
+        ['애사비에이드','soda','ffe7a5','d6781e','apple'],
+        ['펀치뱅','soda','ec738d','862049','spice'],
+        ['딸기스무디','snow','ff7681','cd2947','straw'],
+        ['딸기퐁크러쉬','snow','ffa6ae','e74968','straw','puff'],
+        ['초코퐁크러쉬','snow','ad795d','643524','cocoa','puff'],
+        ['요거트스무디','snow','fffdf1','cee6eb','yogurt'],
+        ['딸기요거트스무디','snow','fff7ef','ed658a','straw','swirl'],
+        ['망고요거트스무디','snow','fffaeb','ffb737','mango','swirl'],
+        ['백향과요거트스무디','snow','fff5df','f09d18','passion','swirl'],
+        ['백향과스무디','snow','ffc035','eb7e12','passion','pips'],
+        ['애사비스무디','snow','ffdc8d','d79533','apple'],
+        ['스무디뱅','snow','d95c84','8c1644','spice'],
+        ['망고스무디','snow','ffce36','ff8b11','mango'],
+        ['자몽허니블랙티','tea','ac471f','6e2018','pomelo','drip'],
+        ['꿀물','tea','fff3ab','eda124','honey'],
+        ['꿀생강차','tea','ffce62','cb711e','ginger'],
+        ['오미자차','tea','ec4663','930e38','berry'],
+        ['유자차','tea','ffdc50','ec951d','yuzu','peel'],
+        ['얼그레이밀크티','glass','e4bd90','ad7450','earl'],
+        ['타로밀크티','glass','e6caf8','b88ada','taro'],
+        ['복숭아아이스티','ice','ffb452','ce5d17','peach'],
+        ['자몽차','tea','ffb076','e34d49','pomelo'],
+        ['뱅쇼','tea','a91841','651735','spice'],
+        ['애사비아이스티','ice','f4c762','b75417','apple'],
+        ['캐모마일','tea','f8eb95','dda637','daisy'],
+        ['유자민트티','tea','dbef89','ffb936','mint','peel']
+      ].map(([name,...recipe])=>[name,recipe]));
+      const aliases = new Map([['녹차라떼','말차라떼'],['아이스티','복숭아아이스티'],['카라멜마키아토','카라멜마끼아또']]);
+      function finish(detail,base){
+        switch(detail){
+          case 'heart':return path('M20 26C1 16 17 13 20 19C24 13 39 16 20 26',cream);
+          case 'crema':return path('M8 18Q21 11 33 18Q22 24 8 18','#c78443');
+          case 'drizzle':return path('M7 13Q9 5 15 10Q20 4 26 10Q32 6 35 13Z',cream,ink)+path('M10 11L16 9L19 13L25 9L31 12','none','#b25f16',2);
+          case 'drip':return path('M7 20Q9 17 13 19V26Q16 30 17 23V19L21 18','none','#ffc928',3);
+          case 'foam':return path('M7 15Q5 9 13 9Q17 1 22 7Q30 4 31 10Q38 11 34 16Q24 21 7 15',cream,ink);
+          case 'cubes':return path('M8 16L16 14L18 22L10 24ZM22 19L25 11L33 14L30 22ZM15 26L23 24L25 32L17 34Z','#59301f','#a46b45');
+          case 'peel':return path('M12 30l5 3M20 26l4 2M15 37l5-1','none','#e9820b',2.6);
+          case 'swirl':return path('M9 18Q15 24 33 17L33 22Q15 29 10 22Z',base);
+          case 'puff':return [[8,13],[15,9],[23,7],[31,10],[18,15],[28,16]].map(([x,y])=>dot(x,y,4,brown)+dot(x,y-1,3,'#edac52')).join('');
+          case 'pips':case 'speck':return [[12,19],[20,23],[26,19],[13,31],[19,36],[24,30]].map(([x,y])=>dot(x,y,1.25,ink)).join('');
+          default:return '';
+        }
+      }
+      function draw([vessel,a,b,accent,detail]){
+        const top='#'+a,base='#'+b;
+        let body='';
+        if(['cup','short','tea'].includes(vessel)){
+          const tea=vessel==='tea';
+          body=path('M31 20C49 12 45 35 30 33','none',ink,5)+path('M31 20C49 12 45 35 30 33','none',cream,2)
+            +path('M2 38H40Q36 45 9 43Z','#ead6b7',ink)
+            +path('M4 17Q5 42 21 40Q35 40 36 17Z',tea?top:cream,ink,1.9)
+            +path('M7 27Q18 32 33 27Q30 39 21 39Q11 40 7 27',base)
+            +path('M4 17C4 9 36 9 36 17C36 25 4 25 4 17Z',top,ink,1.8)
+            +path('M9 16Q15 13 23 14','none',cream,1.6)
+            +path('M15 9Q19 6 15 2M23 9Q27 6 24 3','none','#b27a54',1.8);
+          if(vessel==='short')body='<g transform="translate(4 10) scale(.75)">'+body+finish(detail,base)+'</g>';
+        }else{
+          body=path('M5 12H36L32 41Q21 45 9 41Z',top,ink,1.9)
+            +path('M8 28Q15 31 22 27Q29 24 33 27L31 40Q20 43 10 40Z',base)
+            +path('M5 12C5 7 36 7 36 12S5 18 5 12Z',top,ink);
+          if(vessel==='soda'||vessel==='ice'){
+            body+=path('M23 14L30 3H38','none',ink,3)+path('M23 14L30 3H38','none',cream,1.3)
+              +path('M9 14L16 12L18 19L11 21ZM22 17L30 19L28 25L21 23Z','#ffffffaa','#fff');
+            if(vessel==='soda') body+=dot(17,24,2,cream)+dot(22,33,2.6,cream)+dot(13,36,1.7,cream)+dot(30,16,1.7,cream);
+          }
+          if(vessel==='snow')body+=path('M8 13Q5 7 12 7Q15 1 21 5Q27 2 30 8Q35 7 34 13Q21 19 8 13',top,ink,1.6)
+            +path('M13 10Q17 8 19 9M26 10H27','none','#fff',2);
+          body+=path('M10 22L12 34','none','#ffffffaa',2.5);
+        }
+        if(vessel!=='short')body+=finish(detail,base);
+        return '<span class="drink-picture" aria-hidden="true"><svg viewBox="0 0 48 48" focusable="false"><g stroke-linecap="round" stroke-linejoin="round">'+body+(accents[accent]||'')+'</g></svg></span>';
+      }
+      return function winterMenuPicture(name){
+        const key=normalizeOrderMenuSearchText(name), id=aliases.get(key)||key;
+        if(!drinks.has(id))return '';
+        if(!cache.has(id))cache.set(id,draw(drinks.get(id)));
+        return cache.get(id);
+      };
+    })();
+
 
 
     // A view of the existing draft. No parallel order, totals or persistence.
@@ -14841,7 +14962,7 @@ window.HaetsalSharedStore = (function(){
       }
     }
     function renderWinterMenuRow(item,index,favorites,picture=false){
-      const thumb=picture?winterMenuPicture(item.name,item.group):'';
+      const thumb=picture?winterMenuPicture(item.name):'';
       const name=String(item.name||''),sold=getMenuStatusValue(item)!=='ACTIVE',starred=favorites.includes(name);
       return `<div class="w3-dish winter-menu-row"><button type="button" class="order-menu-suggestion-btn ${sold?'soldout':''}" ${getOrderMenuSuggestionDirectAttrs()} data-action="${sold?'select-soldout-order-menu':'select-order-menu'}" data-index="${index}" data-menu-name="${escapeHtml(name)}">${thumb?'<span class="drink-label">'+thumb:''}<span>${escapeHtml(winterMenuDisplayName(name))}${sold?' <small>품절</small>':''}</span>${thumb?'</span>':''}</button><button type="button" class="w3-star winter-star" data-action="winter-favorite" data-index="${index}" data-menu-name="${escapeHtml(name)}" aria-label="${escapeHtml(winterMenuDisplayName(name))} 즐겨찾기 ${starred?'해제':'추가'}" aria-pressed="${starred}">${starred?'★':'☆'}</button></div>`;
     }
