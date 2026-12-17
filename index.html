@@ -11367,6 +11367,24 @@ window.HaetsalViewRestore = (function(){
 #order-screen .w3-screen .search-item{display:flex;width:100%;min-height:50px;border:1px solid #85a38e;border-radius:2cqw;background:#e9f2e9;color:var(--green);padding:2cqw;margin:2cqw 0}
 #order-screen .w3-screen .search-main{font-family:inherit;font-size:max(1rem,4.55cqw);color:var(--green)}
 #order-screen .w3-screen .search-sub{font-size:.78em}
+#order-screen .w3-lookup #order-search-results .search-result{
+  --row:min(5rem,max(52px,3.4rem));display:grid;gap:6px;overflow-y:auto;
+  max-height:calc(3 * var(--row) + 12px);overscroll-behavior:contain;
+  scroll-snap-type:y proximity;overflow-anchor:none;
+}
+#order-screen .w3-lookup #order-search-results .search-item{
+  min-height:var(--row);margin:0;padding:6px 10px;scroll-snap-align:start;
+  touch-action:pan-y pinch-zoom;overflow-wrap:anywhere;white-space:normal;
+}
+#order-screen .w3-lookup #order-search-results .search-main{white-space:normal;line-height:1.22}
+#order-screen .w3-lookup #order-search-results .search-item:focus-visible{outline:3px solid var(--green);outline-offset:-4px}
+#order-screen .w3-form .w3-add:not([hidden]){
+  background:#e5f4e9;color:#155544;border:1px solid #61917b;border-radius:12px;
+  justify-content:center;padding:8px 16px;margin-block:12px;min-height:44px
+}
+#order-screen .w3-form :is(.w3-line-head,.desk-cart-tools) [data-action="remove-order-item"]{color:#893829}
+#order-screen .w3-form .desk-categories{display:none}
+
 #order-screen .w3-screen .w3-inputbox input{border:0!important;box-shadow:none!important;height:auto!important;border-radius:0!important;padding:0!important}
 #order-screen .w3-screen .w3-account button{min-height:44px}
 #order-screen .w3-account .w3-balance{color:#16483f;text-decoration:underline;text-underline-offset:.22em;cursor:pointer}
@@ -11465,7 +11483,7 @@ window.HaetsalViewRestore = (function(){
   #order-screen .w3-screen .w3-inside {font-size:1.0625rem}
   #order-screen .w3-lookup .w3-inside {
     display:grid;grid-template-columns:minmax(0,1fr) minmax(345px,.94fr);
-    align-content:center;align-items:center;column-gap:clamp(12px,3vw,60px);
+    align-content:start;align-items:start;column-gap:clamp(12px,3vw,60px);
     padding:clamp(12px,2.5vw,42px)
   }
   #order-screen .w3-lookup .w3-inside>:not(.w3-lookup-box,.w3-brandbar){grid-column:1/-1}
@@ -11475,7 +11493,7 @@ window.HaetsalViewRestore = (function(){
   }
   #order-screen .w3-lookup .w3-brandbar {grid-column:1;grid-row:1/3;align-self:center;max-height:none}
   #order-screen .w3-lookup .w3-inside>#winterRecoveryNotice {grid-column:2;grid-row:1;align-self:end}
-  #order-screen .w3-lookup .w3-lookup-box {grid-column:2;grid-row:2}
+  #order-screen .w3-lookup .w3-lookup-box {grid-column:2;grid-row:2;align-self:start}
   #order-screen .w3-screen .w3-lookup-box {padding:0 12px;min-height:0;width:100%;max-width:550px;justify-self:center}
   #order-screen .w3-lookup-box h2 {font-size:clamp(1.8rem,3.3vw,2.6rem);margin-top:0}
   #order-screen .w3-lookup-box .w3-endnote {margin-inline:0}
@@ -11518,7 +11536,7 @@ window.HaetsalViewRestore = (function(){
 </style>
 <style id="winter-order-layout">
 #order-screen .w3-form .w3-checkout,.w3-form .drink-label{display:contents}
-#order-screen .w3-form :is(.desk-cart,.desk-pack,.drink-picture){display:none}
+#order-screen .w3-form :is(.desk-cart,.drink-picture){display:none}
 #order-screen .w3-form .drink-picture{pointer-events:none;flex:none}
 #order-screen .w3-form .drink-picture svg{stroke:#27493c;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;fill:none}
 /* The text has first claim on the original button width. No added row height. */
@@ -11531,14 +11549,32 @@ window.HaetsalViewRestore = (function(){
 }
 
 @media (min-width:68em) and (hover:hover) and (pointer:fine) {
-  #order-screen .w3-form .w3-formbody{grid-template-columns:minmax(0,1fr) clamp(306px,28%,390px);column-gap:clamp(20px,2.1vw,32px)}
+  #order-screen .w3-screen.w3-form{max-width:1720px}
+  #order-screen .w3-form .w3-formbody{grid-template-columns:minmax(0,1fr) clamp(304px,26%,420px);column-gap:clamp(16px,1.5vw,24px);padding-inline:clamp(16px,2vw,32px)}
+  #order-screen .w3-form .w3-desk{width:min(52%,480px)}
+  #order-screen .w3-form .w3-formbody>.order-form-section{display:grid!important;grid-template-columns:clamp(180px,24%,288px) minmax(0,1fr);grid-template-rows:auto 1fr;gap:0 clamp(16px,1.5vw,24px);align-items:start}
+  #order-screen .w3-form .order-form-section>:is(.w3-order-title,.order-items-wrap){grid-column:2;min-width:0;width:100%;justify-self:stretch}
+  #order-screen .w3-form .desk-categories{display:grid;grid-column:1;grid-row:1/3;gap:8px;min-width:0}
+  #order-screen .w3-form .desk-categories h3{font-size:1.18rem;margin:10px 0 12px}
+  #order-screen .w3-form .desk-categories button{display:flex;align-items:center;gap:9px;border:1px solid #d6d7c8;border-radius:12px;min-height:56px;padding:8px 10px;background:#fffdf8;font-size:1.05rem;text-align:left;overflow-wrap:anywhere}
+  #order-screen .w3-form .desk-categories button:is(:hover,:focus-visible){border-color:#57806c}
+  #order-screen .w3-form .desk-categories button[aria-pressed=true]{border-color:#39715c;background:#e2f1e7;box-shadow:inset 4px 0 #39715c}
+  #order-screen .w3-form .desk-categories button[aria-pressed=true] .w3-count:before{content:"✓ "}
+  #order-screen .w3-form .desk-categories .w3-drink-pic{width:30px;height:34px;flex:none}
+  #order-screen .w3-form .desk-categories .w3-count{margin-left:auto;font-size:.91rem}
+  #order-screen .w3-form .desk-categories .w3-chev,
+  #order-screen .w3-form .w3-browse .winter-menu-board>.w3-cat{display:none!important}
+  #order-screen .w3-form .w3-formbody .w3-browse .w3-finish{min-height:0;height:112px;overflow:hidden}
+  #order-screen .w3-form .desk-cart-tools button[data-action="remove-order-item"]{border-color:#d5b4a2}
+  #order-screen .w3-form .w3-checkout .w3-add{width:100%}
+  #order-screen .w3-form .desk-cart ul{overscroll-behavior:contain}
   #order-screen .w3-form .w3-formbody>.order-form-section{grid-column:1}
   #order-screen .w3-form .w3-formbody>.w3-checkout{display:block;min-width:0;grid-column:2;background:#fffdf7;border:1px solid #ced9ca;border-radius:16px;padding:0 18px 8px}
   #order-screen .w3-form .w3-account{font-size:1.125rem;margin-bottom:18px}
   #order-screen .w3-form .w3-order-title h2{font-size:1.5rem}
   #order-screen .w3-form .order-items-wrap:has(.w3-browse){display:block!important}
   #order-screen .w3-form .order-form-section .order-items-wrap .winter-menu-board{
-    display:grid!important;grid-template-columns:repeat(auto-fill,minmax(min(100%,248px),1fr));gap:12px;align-content:start}
+    display:grid!important;grid-template-columns:repeat(auto-fill,minmax(min(100%,215px),1fr));gap:12px;align-content:start}
   #order-screen .w3-form .w3-browse :is(.w3-cat,.w3-dish){min-height:78px;min-width:0;border:1px solid #dad9cb;border-radius:13px;background:#fffdf8}
   #order-screen .w3-form .w3-browse :is(.w3-cat,.w3-dish):is(:hover,:focus-within){background:#edf5eb;border-color:#648870}
   #order-screen .w3-form .w3-browse .w3-dish{gap:0}
@@ -11565,17 +11601,10 @@ window.HaetsalViewRestore = (function(){
   #order-screen .w3-form .w3-note{font-size:1rem;min-height:44px;padding:9px 12px;border-radius:8px}
   #order-screen .w3-form .w3-add{font-size:1.0625rem;min-height:46px;margin:10px auto;gap:8px}
   #order-screen .w3-form .w3-add svg{width:20px}
-  #order-screen .w3-form .w3-formbody .desk-pack{display:flex;width:100%;margin-top:12px}
-  #order-screen .w3-form .w3-formbody :is(.desk-pack,.w3-bottom .w3-primary){font-size:1.125rem;min-height:50px;border-radius:10px}
-  #order-screen .w3-form .w3-formbody:has(.desk-pack,.desk-resume) .w3-add,
-  #order-screen .w3-form .w3-formbody:has(.desk-resume) .order-submit-btn,
-  #order-screen .w3-form .w3-checkout:has(.desk-pack) .w3-order-footer>:not(.w3-bottom),
-  #order-screen .w3-form .w3-checkout:has(.desk-pack) .w3-bottom .order-submit-btn,
-  #order-screen .w3-form .w3-checkout:has(.w3-order-footer[hidden]) .desk-pack,
-  #order-screen .w3-form .w3-checkout:has(.w3-order-footer[hidden]) .desk-cart-tools,
-  #order-screen .w3-form .order-items-wrap:has(.is-expanded) .order-item-card.is-collapsed:not(.desk-needs-menu,.desk-resume),
-  #order-screen .w3-form .order-item-card:not(.desk-needs-menu,.desk-resume) .w3-line-head{display:none!important}
-  #order-screen .w3-form :is(.desk-needs-menu,.desk-resume) .w3-line-head{display:flex!important;flex-wrap:wrap}
+  #order-screen .w3-form .w3-formbody .w3-bottom .w3-primary{font-size:1.125rem;min-height:50px;border-radius:10px}
+  #order-screen .w3-form .order-items-wrap:has(.is-expanded) .order-item-card.is-collapsed:not(.desk-needs-menu),
+  #order-screen .w3-form .order-item-card:not(.desk-needs-menu) .w3-line-head{display:none!important}
+  #order-screen .w3-form .desk-needs-menu .w3-line-head{display:flex!important;flex-wrap:wrap}
   #order-screen .w3-form .desk-needs-menu .w3-line-head:before{content:"메뉴를 다시 선택해주세요";flex-basis:100%;font-size:1rem;color:#853428}
   #order-screen .w3-form .desk-cart-cups{font-size:.95rem;color:#415948;line-height:1.45}
   #order-screen .w3-form .desk-cart-details{word-break:keep-all;overflow-wrap:anywhere}
@@ -11585,7 +11614,6 @@ window.HaetsalViewRestore = (function(){
   #order-screen .w3-form .order-items-wrap:not(:has(.is-expanded)) .w3-line-head{display:flex!important}
   #order-screen .w3-form .w3-browse .w3-dish .order-menu-suggestion-btn.soldout{color:#585951!important}
   #order-screen .w3-form .w3-browse .w3-dish small{font-size:.875rem;font-weight:600}
-  #order-screen .w3-form .w3-checkout:has(.desk-pack) .w3-order-footer:not([hidden]){border:0;padding:0}
   #order-screen .w3-form .w3-checkout .desk-cart .desk-cart-empty{line-height:1.55;padding-bottom:16px}
   #order-screen .w3-form .w3-checkout .desk-cart{display:block;font-size:1rem;overflow-wrap:anywhere}
   #order-screen .w3-form .desk-cart h3{display:flex;align-items:center;gap:9px;font-size:1.25rem;margin:0;padding:17px 0}
@@ -11610,7 +11638,6 @@ window.HaetsalViewRestore = (function(){
   #order-screen .w3-form .order-item-request-input{margin:10px 0 0!important;padding:10px 12px!important}
   #order-screen .w3-form .w3-browse .w3-field{min-height:50px}
   #order-screen .w3-form .w3-browse .w3-field svg{width:22px}
-  #order-screen .w3-form .desk-cart:has(.desk-pack) li:not([aria-current]) .desk-cart-tools{display:none}
   #order-screen .w3-form .w3-formbody .w3-order-footer .order-memo-textarea{font-size:1rem!important}
   #order-screen .w3-form .w3-global-memo{font-size:1rem}
 }
@@ -12177,8 +12204,8 @@ window.HaetsalFullscreen = (function(){
 </script>
 <script>
 window.HaetsalRuntimeGuard = (function(){
-  const APP_BUILD_NUMBER = 202612180155;
-  const APP_BUILD_LABEL = '20261218_0155';
+  const APP_BUILD_NUMBER = 202612180220;
+  const APP_BUILD_LABEL = '20261218_0220';
   const WRITE_SCHEMA_VERSION = 5;
   const IDLE_LIMIT_MS = 3 * 60 * 60 * 1000;
   const realtimeUnsubscribers = new Set();
@@ -14675,11 +14702,7 @@ window.HaetsalSharedStore = (function(){
       return winterPickerState.get(key);
     }
     function removeOrderPickerRow(index){
-      // Keep the remaining desktop editors aligned with their drinks after a removal.
-      if(!desktopOrderLayout?.matches){
-        winterPickerState.clear();winterMenuView.clear();
-        return;
-      }
+      // Picker, cup and consent indices follow the same draft on every screen.
       for(const map of [winterPickerState,winterMenuView]){
         for(let i=index;i<state.orderItems.length;i++){
           const here=winterViewKey(i), next=winterViewKey(i+1);
@@ -14695,8 +14718,7 @@ window.HaetsalSharedStore = (function(){
       if(/차|티/.test(group))return 'ico-tea';
       return 'ico-coffee';
     }
-    function updateWinterOrderItemView(index,menuSelected=false){
-      if(menuSelected)getWinterPicker(index).cartDraft=!!desktopOrderLayout?.matches;
+    function updateWinterOrderItemView(index,focusEditor=false){
       const card=app.querySelector('.order-item-card[data-index="'+index+'"]');
       if(card && state.orderItems[index])card.outerHTML=renderOrderItemInputSet(state.orderItems[index],index);
       const adding=app.querySelector('[data-action="add-order-item"]');
@@ -14705,6 +14727,8 @@ window.HaetsalSharedStore = (function(){
       const search=app.querySelector('.w3-searchMode');if(search)search.hidden=!browsing;
       const footer=app.querySelector('.w3-order-footer');
       if(footer)footer.hidden=browsing;
+      syncOrderCategories();
+      if(focusEditor)focusOrderEditor(index);
     }
     // Menu artwork only. All shapes, colours and accents are local constants.
     // Never interpolate catalogue strings into SVG or substitute a category picture.
@@ -14879,29 +14903,24 @@ window.HaetsalSharedStore = (function(){
       if(!item.selectedMenuName)return '';
       const name=winterMenuDisplayName(item.menuName);
       const detail=getMenuNameWithWhippedCream(item).slice(name.length).replace(/^ \+ /,'');
-      const editing=getWinterPicker(index).cartDraft;
+      const editing=desktopEditorIndex()===index;
       const units=Number(item.quantity)>1?normalizeOrderUnitChoicesForItem(item):[createOrderUnitChoiceFromItem(item)];
       const {counts,valid}=winterCupAllocation(units);
       return `<li data-cart-row="${index}" ${editing?'aria-current="step"':''}>
         <div class="desk-cart-heading"><strong>${escapeHtml(name)}</strong><span>${calculateOrderCouponCostFromItems([item])}장</span></div>
         <div class="desk-cart-details">${item.temp==='HOT'?winterIcon('fire','w3-hot')+' HOT':winterIcon('snow','w3-ice')+' ICE'} · ${Number(item.quantity||1)}잔${detail?' · '+escapeHtml(detail):''}</div>
-        <div class="desk-cart-cups">${desktopCartCupText(counts,units.length-valid)}</div>
-        <div class="desk-cart-tools">${editing?'<span>선택 중</span>':`<button type="button" data-action="winter-cart-edit" data-index="${index}" aria-label="${index+1}번째 음료 ${escapeHtml(name)} 수정">수정</button>`}
-        ${state.orderItems.length>1?`<button type="button" data-action="remove-order-item" data-index="${index}" aria-label="${index+1}번째 음료 ${escapeHtml(name)} 삭제">삭제</button>`:''}</div></li>`;
+        <div class="desk-cart-cups">${isOrderItemMenuSelectionValid(item)?desktopCartCupText(counts,units.length-valid):'메뉴 재선택 필요'}</div>
+        <div class="desk-cart-tools"><button type="button" data-action="winter-cart-edit" data-index="${index}" aria-label="${index+1}번째 음료 ${escapeHtml(name)} 수정">수정</button>
+        <button type="button" data-action="remove-order-item" data-index="${index}" aria-label="${index+1}번째 음료 ${escapeHtml(name)} 삭제">삭제</button></div></li>`;
     }
     function desktopCartContent(){
       const rows=state.orderItems.map(desktopCartRow).join('');
       return '<h3 id="deskCartTitle" tabindex="-1">'+winterIcon('ticket')+'장바구니</h3><ul aria-live="polite">'+
-        (rows||'<li class="desk-cart-empty">카테고리에서 음료를 선택하세요.</li>')+'</ul>'+desktopPackButton();
+        (rows||'<li class="desk-cart-empty">카테고리에서 음료를 선택하세요.</li>')+'</ul>';
     }
     function desktopEditorIndex(){
       // A sole remaining card is always expanded, even after collapsing both rows.
       return state.orderItems.length===1?0:Number(state.expandedOrderItemIndex);
-    }
-    function desktopPackButton(){
-      const index=desktopEditorIndex();
-      return index>=0 && getWinterPicker(index).cartDraft
-        ? `<button type="button" class="desk-pack w3-primary" data-action="winter-cart-pack" data-index="${index}">장바구니 담기</button>` : '';
     }
     function updateDesktopCart(){
       if(!desktopOrderLayout?.matches)return;
@@ -14911,9 +14930,9 @@ window.HaetsalSharedStore = (function(){
       const row=cart.querySelector('[data-cart-row="'+index+'"]');
       const count=state.orderItems.filter(item=>item.selectedMenuName).length;
       if(!row || !state.orderItems[index]?.selectedMenuName || cart.querySelectorAll('[data-cart-row]').length!==count){
+        const top=cart.querySelector('ul')?.scrollTop || 0;
         cart.innerHTML=desktopCartContent();
-        const list=cart.querySelector('ul');
-        if(count>1 && getWinterPicker(index).cartDraft)list.scrollTop=list.scrollHeight;
+        if(top)cart.querySelector('ul').scrollTop=top;
         return;
       }
       // A menu setting may change even when its drink is collapsed.
@@ -14925,9 +14944,6 @@ window.HaetsalSharedStore = (function(){
         const cost=calculateOrderCouponCostFromItems([line])+'장';
         if(price.textContent!==cost)price.textContent=cost;
       }
-      const pack=cart.querySelector('.desk-pack');
-      if(!pack && getWinterPicker(index).cartDraft)cart.insertAdjacentHTML('beforeend',desktopPackButton());
-      if(pack && !getWinterPicker(index).cartDraft)pack.remove();
       const tmp=document.createElement('ul');
       tmp.innerHTML=desktopCartRow(state.orderItems[index],index);
       if(tmp.firstElementChild && !row.isEqualNode(tmp.firstElementChild))row.replaceWith(tmp.firstElementChild);
@@ -14935,31 +14951,97 @@ window.HaetsalSharedStore = (function(){
     desktopOrderLayout?.addEventListener?.('change',()=>{
       const cart=app.querySelector('.desk-cart');
       if(!cart)return;
-      // Narrow layouts use the existing live draft directly, without a pack step.
-      if(!desktopOrderLayout.matches){
-        for(const picker of winterPickerState.values())picker.cartDraft=false;
-        for(const card of app.querySelectorAll('.order-item-card.desk-resume'))card.classList.remove('desk-resume');
+      syncOrderCategories();
+      const add=app.querySelector('[data-action="add-order-item"]');
+      if(add){
+        if(desktopOrderLayout.matches)cart.after(add);
+        else app.querySelector('.order-form-section')?.append(add);
       }
       cart.innerHTML=desktopOrderLayout.matches?desktopCartContent():'';
     });
 
-    function handleDesktopCartAction(action,index){
-      if(!desktopOrderLayout?.matches || winterCupAssignmentBusy || winterCupRegistrationBusy ||
-         winterCupRecoveryBlocked || winterFinalSubmissionBusy || state.isSubmittingOrder ||
-         orderRentAssignmentInFlight || orderRentReleaseInFlight)return;
-      const item=state.orderItems[index];
-      if(!item || !isOrderItemMenuSelectionValid(item))return;
-      const picker=getWinterPicker(index);
+    function focusOrderEditor(index){
       const card=app.querySelector('.order-item-card[data-index="'+index+'"]');
-      if(action==='winter-cart-edit'){
-        if(state.orderItems.some((line,i)=>getWinterPicker(i).open || !isOrderItemMenuSelectionValid(line)))return;
-        if(card?.classList.contains('is-collapsed'))card.querySelector('[data-action="toggle-order-item-card"]')?.click();
-        app.querySelector('.order-item-card[data-index="'+index+'"] .w3-changeDrink')?.focus();
-      }else if(card?.classList.contains('is-expanded')){
-        picker.cartDraft=false;
-        updateDesktopCart();
-        app.querySelector('#deskCartTitle')?.focus({preventScroll:true});
+      const target=card?.querySelector('.w3-changeDrink, .w3-back-groups, .w3-searchField:not([hidden]) input') ||
+        (desktopOrderLayout?.matches ? app.querySelector('.desk-categories button') : card?.querySelector('.w3-cat'));
+      if(target){
+        target.focus({preventScroll:true});
+        target.scrollIntoView({block:'nearest',inline:'nearest'});
       }
+    }
+    function refreshDrinkDraft(index){
+      state.expandedOrderItemIndex=index;
+      const section=app.querySelector('.order-form-section');
+      if(!section)return;
+      const list=app.querySelector('.desk-cart ul'),top=list?.scrollTop || 0;
+      section.outerHTML=renderOrderItemsInputSection();
+      const cart=app.querySelector('.desk-cart');
+      if(cart && desktopOrderLayout?.matches){
+        cart.innerHTML=desktopCartContent();
+        if(top)cart.querySelector('ul').scrollTop=top;
+      }
+      const browsing=state.orderItems.some((line,i)=>!isOrderItemMenuSelectionValid(line)||getWinterPicker(i).open);
+      app.querySelector('.w3-order-footer').hidden=browsing;
+      app.querySelector('[data-action="add-order-item"]').hidden=browsing;
+      updateOrderReceiveSectionView();
+      updateOrderSubmitButtonView(true);
+      persistWinterDrinkDraft();
+    }
+    function addDrinkToDraft(group=''){
+      if(!canChangeOrderRentDraft() || winterCupAssignmentBusy || winterCupRegistrationBusy ||
+         orderRentAssignmentInFlight || state.isSubmittingOrder)return;
+      ensureOrderItemsRuntime();
+      let index=state.orderItems.findIndex((line,i)=>!line.selectedMenuName || getWinterPicker(i).open);
+      if(index<0){
+        index=state.orderItems.length;
+        state.orderItems.push(createDefaultOrderItem());
+        for(const map of [winterPickerState,winterMenuView,winterCupView,winterCupReplace,winterRegistrations])map.delete(winterViewKey(index));
+        autoAssignOrderItemTumblers();
+      }
+      if(group)winterMenuView.set(winterViewKey(index),group);
+      refreshDrinkDraft(index);
+      focusOrderEditor(index);
+    }
+    let removingDrink=false;
+    async function removeDrinkFromDraft(index,editIndex){
+      if(removingDrink || !state.orderItems[index] || !canChangeOrderRentDraft() || winterCupAssignmentBusy ||
+         winterCupRegistrationBusy || orderRentAssignmentInFlight || state.isSubmittingOrder)return;
+      removingDrink=true;
+      try{
+        const user=state.selectedUserId,generation=orderRentDraftGeneration;
+        if(!(await releaseOrderItemAutoRentTumbler(index,true)).ok || generation!==orderRentDraftGeneration ||
+           user!==state.selectedUserId || !state.orderItems[index])return;
+        let next=editIndex ?? desktopEditorIndex();
+        state.orderItems.splice(index,1);
+        removeOrderPickerRow(index);
+        removeWinterCupRow(index);
+        if(!state.orderItems.length){
+          state.orderItems.push(createDefaultOrderItem());
+          autoAssignOrderItemTumblers();
+        }
+        if(next>index)next--;
+        next=Math.max(0,Math.min(next,state.orderItems.length-1));
+        if(editIndex!=null)resetDrinkBrowser(next);
+        syncPendingOrderTumblerRuntime();
+        refreshDrinkDraft(next);
+        focusOrderEditor(next);
+      }finally{removingDrink=false;}
+    }
+    function resetDrinkBrowser(index){
+      winterPickerState.delete(winterViewKey(index));
+      winterMenuView.delete(winterViewKey(index));
+    }
+    async function editDraftDrink(index){
+      if(!state.orderItems[index]?.selectedMenuName || !canChangeOrderRentDraft() ||
+         winterCupAssignmentBusy || winterCupRegistrationBusy || orderRentAssignmentInFlight)return;
+      const blank=state.orderItems.findIndex(line=>!line.selectedMenuName);
+      if(blank>=0){
+        await removeDrinkFromDraft(blank,index);
+        return;
+      }
+      state.orderItems.forEach((line,i)=>resetDrinkBrowser(i));
+      refreshDrinkDraft(index);
+      focusOrderEditor(index);
     }
     function renderWinterMenuRow(item,index,favorites,picture=false){
       const thumb=picture?winterMenuPicture(item.name):'';
@@ -14973,6 +15055,24 @@ window.HaetsalSharedStore = (function(){
         .concat(groups.filter(group => !priority.includes(group)));
     }
 
+    function orderCategoryButtons(index,rows,group,rail=false){
+      const groups=winterMenuGroups(rows);
+      return groups.map(label=>{
+        const count=rows.filter(item=>normalizeMenuGroup(item.group)===label&&getMenuStatusValue(item)==='ACTIVE').length;
+        return `<button type="button" class="${rail?'desk-category':'w3-cat'} winter-group-toggle" data-action="winter-group" data-index="${index}" data-group="${escapeHtml(label)}" ${rail?'aria-pressed':'aria-expanded'}="${group===label}">${winterIcon(winterCategoryIcon(label),'w3-drink-pic')}<span>${escapeHtml(label)}</span><span class="w3-count">${count}가지</span>${winterIcon('next','w3-chev')}</button>`;
+      }).join('');
+    }
+    function orderCategoryRail(){
+      if(!desktopOrderLayout?.matches)return '';
+      const index=Math.max(0,desktopEditorIndex()),item=state.orderItems[index];
+      const group=winterMenuView.get(winterViewKey(index)) ||
+        (!getWinterPicker(index).open && item?.selectedMenuName ? normalizeMenuGroup(getActiveOrderMenuCatalogItem(item.menuName)?.group) : '');
+      return '<h3>카테고리</h3>'+orderCategoryButtons(index,getOrderMenuSuggestionsForInput(''),group,true);
+    }
+    function syncOrderCategories(){
+      const rail=app.querySelector('.desk-categories');
+      if(rail)rail.innerHTML=orderCategoryRail();
+    }
     function renderOrderMenuSuggestionList(index,query){
       const picker=getWinterPicker(index),term=picker.search?normalizeOrderMenuSearchText(query):'',favorites=getWinterFavorites();
       const rows=getOrderMenuSuggestionsForInput(term?query:''),row=item=>renderWinterMenuRow(item,index,favorites);
@@ -14980,11 +15080,7 @@ window.HaetsalSharedStore = (function(){
       if(term)return warning+(rows.length?rows.map(row).join(''):'<p class="w3-subtle" role="status">검색된 메뉴가 없습니다.</p>');
       const group=winterMenuView.get(winterViewKey(index))||'';
       const starred=rows.filter(item=>favorites.includes(item.name));
-      const groups=winterMenuGroups(rows);
-      const categoryButtons=groups.map(label=>{
-        const count=rows.filter(item=>normalizeMenuGroup(item.group)===label&&getMenuStatusValue(item)==='ACTIVE').length;
-        return `<button type="button" class="w3-cat winter-group-toggle" data-action="winter-group" data-index="${index}" data-group="${escapeHtml(label)}" aria-expanded="${group===label}">${winterIcon(winterCategoryIcon(label),'w3-drink-pic')}<span>${escapeHtml(label)}</span><span class="w3-count">${count}가지</span>${winterIcon('next','w3-chev')}</button>`;
-      }).join('');
+      const categoryButtons=group?'':orderCategoryButtons(index,rows,group);
       if(group){
         const menus=rows.filter(item=>normalizeMenuGroup(item.group)===group);
         return warning+`<div class="w3-drink-title"><button type="button" class="w3-back-groups" data-action="winter-group" data-index="${index}" data-group="${escapeHtml(group)}">${winterIcon('next')}카테고리</button><h3>${escapeHtml(group)}</h3><small>음료를 선택하세요</small></div>`+(menus.length?menus.map(item=>renderWinterMenuRow(item,index,favorites,!picker.search)).join(''):'<p class="w3-subtle">판매 가능한 메뉴가 없습니다.</p>');
@@ -15004,8 +15100,8 @@ window.HaetsalSharedStore = (function(){
     }
     function renderOrderItemInputSet(item,index){
       const picker=getWinterPicker(index),selected=isOrderItemMenuSelectionValid(item),expanded=state.orderItems.length===1||Number(state.expandedOrderItemIndex)===index;
-      return `<div class="order-item-card ${expanded?'is-expanded':'is-collapsed'}${(!selected&&index===0)||(!expanded&&(!selected||picker.open))?' desk-needs-menu':''}${!expanded&&picker.cartDraft?' desk-resume':''}" data-order-item-card="true" data-index="${index}">
-        ${state.orderItems.length>1?`<div class="w3-line-head"><button type="button" data-action="toggle-order-item-card" data-index="${index}" aria-expanded="${expanded}"><span class="order-item-summary-text">${escapeHtml(getOrderItemCompactSummary(item))}</span></button><button type="button" data-action="remove-order-item" data-index="${index}" aria-label="메뉴 ${index+1} 삭제">삭제</button></div>`:''}
+      return `<div class="order-item-card ${expanded?'is-expanded':'is-collapsed'}${(!selected&&index===0)||(!expanded&&(!selected||picker.open))?' desk-needs-menu':''}" data-order-item-card="true" data-index="${index}">
+        ${state.orderItems.length>1||item.selectedMenuName?`<div class="w3-line-head">${state.orderItems.length>1?`<button type="button" data-action="toggle-order-item-card" data-index="${index}" aria-expanded="${expanded}"><span class="order-item-summary-text">${escapeHtml(getOrderItemCompactSummary(item))}</span></button>`:`<span class="order-item-summary-text">${escapeHtml(getOrderItemCompactSummary(item))}</span>`}<button type="button" data-action="remove-order-item" data-index="${index}" aria-label="메뉴 ${index+1} 삭제">삭제</button></div>`:''}
         ${expanded?`<div class="order-item-edit-body">${!selected||picker.open?renderWinterMenuPicker(item,index):`
           <div class="w3-field w3-selected"><button type="button" class="w3-changeDrink" data-action="winter-menu-change" data-index="${index}" ${winterCupAssignmentBusy||winterCupRegistrationBusy||winterCupRecoveryBlocked||orderRentAssignmentInFlight||orderRentReleaseInFlight?'disabled':''}><span>${escapeHtml(winterMenuDisplayName(item.menuName))}</span><span>변경${winterIcon('next')}</span></button><button type="button" class="w3-star winter-star" data-action="winter-favorite" data-index="${index}" data-menu-name="${escapeHtml(item.menuName)}" aria-label="${escapeHtml(winterMenuDisplayName(item.menuName))} 즐겨찾기" aria-pressed="${getWinterFavorites().includes(item.menuName)}">${getWinterFavorites().includes(item.menuName)?'★':'☆'}</button></div>
           <div class="w3-pair"><div class="w3-step order-item-inline-qty-control" role="group" aria-label="음료 수량"><button type="button" data-action="decrease-order-item-qty" data-index="${index}" aria-label="수량 줄이기">−</button><output><span class="qty-num">${Number(item.quantity||1)}</span>잔</output><button type="button" data-action="increase-order-item-qty" data-index="${index}" aria-label="수량 늘리기">＋</button></div><div class="w3-temps order-temp-stack" role="group" aria-label="온도"><button type="button" class="w3-ice ${item.temp==='ICE'?'active blue':''}" data-action="set-order-item-temp" data-index="${index}" data-value="ICE" aria-pressed="${item.temp==='ICE'}">${winterIcon('snow')}ICE</button><button type="button" class="w3-hot ${item.temp==='HOT'?'active rose':''}" data-action="set-order-item-temp" data-index="${index}" data-value="HOT" aria-pressed="${item.temp==='HOT'}">${winterIcon('fire')}HOT</button></div></div>
@@ -15014,11 +15110,14 @@ window.HaetsalSharedStore = (function(){
           <label class="w3-sr" for="orderItemMemo-${index}">음료 요청사항</label><input id="orderItemMemo-${index}" class="w3-note order-item-request-input" type="text" autocomplete="off" placeholder="음료 요청사항" aria-label="음료 요청사항" value="${escapeHtml(item.itemMemo||'')}" data-order-item-field="itemMemo" data-index="${index}">
         `}</div>`:''}</div>`;
     }
+    function renderAddDrink(browsing){
+      return `<button type="button" class="w3-add order-add-menu-btn" data-action="add-order-item" ${browsing?'hidden':''}>＋ 음료 추가</button>`;
+    }
     function renderOrderItemsInputSection(){
       ensureOrderItemsRuntime();
       const index=Math.max(0,Math.min(state.orderItems.length-1,Number(state.expandedOrderItemIndex)||0));
       const picker=getWinterPicker(index),browsing=state.orderItems.some((item,i)=>!isOrderItemMenuSelectionValid(item)||getWinterPicker(i).open);
-      return `<section class="order-form-section"><div class="w3-order-title"><h2>주문서 작성</h2><button type="button" class="w3-searchMode" data-action="winter-search-mode" data-index="${index}" aria-expanded="${picker.search}" ${browsing?'':'hidden'}>${winterIcon('mag')}메뉴 검색</button></div><div class="order-items-wrap">${state.orderItems.map(renderOrderItemInputSet).join('')}</div><button type="button" class="w3-add order-add-menu-btn" data-action="add-order-item" ${browsing?'hidden':''}>${winterIcon('plus')}메뉴 추가</button></section>`;
+      return `<section class="order-form-section"><nav class="desk-categories" aria-label="음료 카테고리">${orderCategoryRail()}</nav><div class="w3-order-title"><h2>주문서 작성</h2><button type="button" class="w3-searchMode" data-action="winter-search-mode" data-index="${index}" aria-expanded="${picker.search}" ${browsing?'':'hidden'}>${winterIcon('mag')}메뉴 검색</button></div><div class="order-items-wrap">${state.orderItems.map(renderOrderItemInputSet).join('')}</div>${desktopOrderLayout?.matches?'':renderAddDrink(browsing)}</section>`;
     }
     function renderWinterBrand(kind){
       return `<header class="w3-brandbar"><div class="w3-art ${kind==='lookup'?'w3-window':'w3-desk'}" aria-hidden="true"></div><button type="button" class="w3-brand" ${kind==='lookup'?'data-nav="main"':'data-action="cancel-selected-user"'} aria-label="${kind==='lookup'?'메인으로':'사용자 이름 검색으로'}"><span class="w3-school-mark" role="img" aria-label="광양햇살학교 교표"></span>햇살마루</button></header>`;
@@ -15053,7 +15152,7 @@ window.HaetsalSharedStore = (function(){
         <div class="w3-links"><button type="button" class="w3-link-row" data-action="open-self-register">${winterIcon('join')}처음 오셨나요? 등록 신청하기${winterIcon('next','w3-chev')}</button><button type="button" class="w3-link-row" data-action="open-notice-link">${winterIcon('notice')}공지사항 확인하기${winterIcon('next','w3-chev')}</button><button type="button" class="w3-link-row" data-action="open-milk-support">${winterIcon('milk')}우유 후원 신청${winterIcon('next','w3-chev')}</button><details class="w3-hint"><summary>처음 이용하시는 분 안내${winterIcon('down','w3-chev')}</summary><p>성함 검색 → 카테고리 또는 즐겨찾기 → 음료와 컵 선택 → 주문 내용 확인 → 최종 주문 접수</p><p>햇살마루는 광양햇살학교 전공과 학생들의 직무훈련실습장입니다.</p></details></div>
         <div class="w3-endnote">${isStaff()?'<button type="button" class="w3-login" data-action="go-dashboard">대시보드 복귀</button>':`<button type="button" class="w3-login" data-action="open-login" data-role="MANAGER">${winterIcon('lock')}매니저 로그인</button>`}<span class="w3-art w3-corner" aria-hidden="true"></span></div></div>
       `:`<div class="w3-formbody"><div class="w3-account"><span>${winterIcon('user')}<strong>${escapeHtml(user.name)}</strong></span><i aria-hidden="true"></i><button type="button" class="w3-balance" data-action="open-own-history" data-user-id="${escapeHtml(user.id)}" aria-haspopup="dialog" aria-label="쿠폰 ${formatCouponBalanceDisplay(user.coupons)} · 최근 주문·쿠폰 기록">${winterIcon('ticket')}쿠폰 ${formatCouponBalanceDisplay(user.coupons)}</button><i aria-hidden="true"></i><button type="button" data-action="open-own-settings">${winterIcon('gear')}개인설정</button></div>${noticeHtml}${renderOverdueTumblerResponseBox(user)}${renderOrderItemsInputSection()}
-        <div class="w3-checkout"><aside class="desk-cart" aria-label="장바구니">${desktopOrderLayout?.matches?desktopCartContent():''}</aside>
+        <div class="w3-checkout"><aside class="desk-cart" aria-label="장바구니">${desktopOrderLayout?.matches?desktopCartContent():''}</aside>${desktopOrderLayout?.matches?renderAddDrink(browsing):''}
         <div class="w3-order-footer" ${browsing?'hidden':''}><div class="order-receive-section"><div class="w3-pickup order-delivery-buttons" role="group" aria-label="수령 방법">${renderWinterReceiveButtons()}</div>${renderWinterLocations()}</div><label class="w3-global-memo" for="orderMemo">전체 요청사항</label><textarea id="orderMemo" class="w3-note order-memo-textarea" rows="1" placeholder="주문 전체 요청사항">${escapeHtml(state.orderMemo)}</textarea><div id="orderSubmitSummary" class="w3-summary order-submit-summary" data-coupon-cost="${Number(calculateOrderCouponCostFromItems(state.orderItems)||1)}" aria-live="polite">총 ${getOrderTotalQuantityFromItems(state.orderItems)}잔 · 쿠폰 ${calculateOrderCouponCostFromItems(state.orderItems)}장</div><div class="w3-bottom order-submit-actions"><button type="button" class="w3-primary order-submit-btn" data-action="winter-review" ${state.isSubmittingOrder||winterFinalSubmissionBusy?'disabled aria-busy="true"':''}>${state.isSubmittingOrder||winterFinalSubmissionBusy?'접수 중…':'주문 내용 확인'}</button><button type="button" class="w3-dismiss" data-action="cancel-selected-user">접수 취소</button></div></div></div>${renderUserMessageReadStatusContainer()}</div>`}</div>${networkBar()}</div>`;
     }
 
@@ -15064,11 +15163,8 @@ window.HaetsalSharedStore = (function(){
       const item=state.orderItems[index];if(!item||!canChangeOrderRentDraft())return true;
       const picker=getWinterPicker(index);state.expandedOrderItemIndex=index;
       if(action==='winter-picker-cancel'){
-        if(!isOrderItemMenuSelectionValid(item)&&index>0){
-          if(!(await releaseOrderItemAutoRentTumbler(index,true)).ok)return true;
-          state.orderItems.splice(index,1);state.expandedOrderItemIndex=Math.max(0,index-1);removeOrderPickerRow(index);removeWinterCupRow(index);syncPendingOrderTumblerRuntime();
-          const section=app.querySelector('.order-form-section');if(section)section.outerHTML=renderOrderItemsInputSection();
-          updateOrderSubmitButtonView();
+        if(!item.selectedMenuName && index>0){
+          await removeDrinkFromDraft(index);return true;
         }else{picker.open=false;picker.search=false;picker.query='';winterMenuView.delete(winterViewKey(index));}
       }else{picker.open=true;picker.search=action==='winter-search-mode'?!picker.search:false;picker.query='';winterMenuView.delete(winterViewKey(index));}
       updateWinterOrderItemView(Math.min(index,state.orderItems.length-1));
@@ -15473,8 +15569,8 @@ window.HaetsalSharedStore = (function(){
     async function handleWinterOrderAction(btn){
       if(await handleWinterPickerAction(btn))return;
       const action = btn.dataset.action, index = Number(btn.dataset.index || 0);
-      if(action === 'winter-cart-pack' || action === 'winter-cart-edit'){
-        handleDesktopCartAction(action,index);return;
+      if(action === 'winter-cart-edit'){
+        await editDraftDrink(index);return;
       }
       if(action === 'winter-open-history'){
         clearOwnSettingsDraft();
@@ -15491,7 +15587,18 @@ window.HaetsalSharedStore = (function(){
         if(!getWinterPicker(index).open && isOrderItemMenuSelectionValid(state.orderItems[index])){btn.setAttribute('aria-pressed',String(next.includes(name)));btn.textContent=next.includes(name)?'★':'☆';return;}
       }else if(action === 'winter-group'){
         const key = winterViewKey(index), group = String(btn.dataset.group || '');
+        if(btn.closest('.desk-categories')){
+          if(!desktopOrderLayout?.matches || !canChangeOrderRentDraft() || winterCupAssignmentBusy || winterCupRegistrationBusy || orderRentAssignmentInFlight)return;
+          if(!getOrderMenuInputElement(index)){addDrinkToDraft(group);return;}
+          const picker=getWinterPicker(index);
+          if(picker.search){
+            picker.search=false;picker.query='';winterMenuView.set(key,group);
+            updateWinterOrderItemView(index);focusOrderEditor(index);return;
+          }
+        }
         winterMenuView.set(key, winterMenuView.get(key) === group ? '' : group);
+        const rail=app.querySelector('.desk-categories');
+        if(rail)for(const category of rail.querySelectorAll('button'))category.setAttribute('aria-pressed',String(category.dataset.group===winterMenuView.get(key)));
       }else if(action === 'winter-review-close'){
         if(winterFinalSubmissionBusy)return;
         state.winterOrderReview = ''; requestOrderScrollRestore(); render(); return;
@@ -15508,7 +15615,9 @@ window.HaetsalSharedStore = (function(){
       const input = getOrderMenuInputElement(index);
       updateOrderMenuSuggestions(index, isOrderItemMenuSelectionValid(state.orderItems[index]) ? '' : (input ? input.value : ''));
       const panel=app.querySelector('.order-menu-suggestion-list[data-index="'+index+'"]');
-      const replacement=panel && Array.from(panel.querySelectorAll('button')).find(node=>node.dataset.action===action && (action==='winter-group' ? node.dataset.group===btn.dataset.group : node.dataset.menuName===btn.dataset.menuName));
+      const destination=desktopOrderLayout?.matches && action==='winter-group' && !panel?.querySelector('.w3-back-groups')
+        ? app.querySelector('.desk-categories') : panel;
+      const replacement=destination && Array.from(destination.querySelectorAll('button')).find(node=>node.dataset.action===action && (action==='winter-group' ? node.dataset.group===btn.dataset.group : node.dataset.menuName===btn.dataset.menuName));
       if(replacement){try{replacement.focus({preventScroll:true});}catch(error){replacement.focus();}}
     }
 
@@ -26293,9 +26402,8 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
       }
 
       ensureOrderItemsRuntime();
-      if(state.orderItems[idx]){
-        confirmOrderItemMenuSelection(state.orderItems[idx], selectedMenuName);
-      }
+      if(!btn.isConnected || !state.orderItems[idx])return false;
+      if(confirmOrderItemMenuSelection(state.orderItems[idx], selectedMenuName)===false)return false;
 
       if(inputEl){
         inputEl.value = winterMenuDisplayName(selectedMenuName);
@@ -26305,7 +26413,7 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
       const picker=getWinterPicker(idx);picker.open=false;picker.search=false;picker.query='';winterMenuView.delete(winterViewKey(idx));
       hideOrderMenuSuggestions(idx);
       // The replacement card already contains the current options, milk cost and summary.
-      updateWinterOrderItemView(idx,true);
+      updateWinterOrderItemView(idx,event?.detail===0);
       updateOrderSubmitButtonView();
 
 
@@ -28477,13 +28585,14 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
     }
 
 
-    function updateOrderSubmitButtonView(){
+    function updateOrderSubmitButtonView(cartRendered=false){
       const summary = app.querySelector('#orderSubmitSummary');
       if(!summary) return;
-      updateDesktopCart();
-      const couponCost = Number(calculateOrderCouponCostFromItems(state.orderItems) || 1);
+      if(!cartRendered)updateDesktopCart();
+      const drinks=state.orderItems.filter(item=>item.selectedMenuName);
+      const couponCost=drinks.length ? calculateOrderCouponCostFromItems(drinks) : 0;
       summary.dataset.couponCost = String(couponCost);
-      summary.textContent = `총 ${Number(getOrderTotalQuantityFromItems(state.orderItems) || 1)}잔 · 쿠폰 ${couponCost}장 차감`;
+      summary.textContent = `총 ${getOrderTotalQuantityFromItems(drinks)}잔 · 쿠폰 ${couponCost}장 차감`;
     }
 
     function updateWinterSubmitControlView(){
@@ -43654,7 +43763,11 @@ body.mobile-tablet-device .pos-keyboard-btn{
       if(searchButtonPress){ searchResultsPending = true; return; }
       const container = document.getElementById('order-search-results');
       if(!container) return;
+      const old=container.firstElementChild;
+      const scroll=container.dataset.query===state.searchTerm ? old?.scrollTop : 0;
+      container.dataset.query=state.searchTerm;
       container.innerHTML = renderOrderSearchResultsMarkup();
+      if(scroll && container.firstElementChild)container.firstElementChild.scrollTop=scroll;
     }
 
     function normalizeOrderUserExactNameText(value){
@@ -46131,7 +46244,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
       const opts = options || {}, scope = getUserMessageReadScope(), cloud = getUserMessageCloudStore();
       if(state.userMessagesScope !== scope){ state.userMessages = []; state.activeUserMessagePopupId = ''; state.userMessagesLoadedAt = ''; }
       state.userMessagesScope = scope;
-      if(userMessageLoadPromise && userMessageLoadScope === scope && !opts.force) return userMessageLoadPromise;
+      if(userMessageLoadPromise && userMessageLoadScope === scope) return userMessageLoadPromise;
       state.userMessagesLoading = true;
       state.userMessagesLoadError = '';
       updateUserMessageReadDisplays();
@@ -46145,8 +46258,8 @@ body.mobile-tablet-device .pos-keyboard-btn{
         return state.userMessages;
       }).catch(error => {
         if(getUserMessageReadScope() !== scope || userMessageLoadPromise !== task) return [];
-        console.error('사용자 메시지 불러오기 실패', error);
-        state.userMessagesLoadError = String(error.message || error);
+        state.userMessagesLoadError = error?.code==='permission-denied' ? 'denied' : 'unavailable';
+        if(state.appRole!=='ADMIN'){state.userMessages=[];state.userMessagesLoadedAt='';state.activeUserMessagePopupId='';}
         return state.userMessages || [];
       }).finally(() => {
         if(userMessageLoadPromise !== task) return;
@@ -48857,6 +48970,8 @@ body.mobile-tablet-device .pos-keyboard-btn{
     }
 
     // A live refresh may replace a button between down and click. Hold only that gesture.
+    // A touch click can arrive after the pointerup task, even after the results have refreshed.
+    const pendingSearchClicks = new WeakMap();
     let searchButtonPress = null;
     let searchResultsPending = false;
     function releaseSearchButtonPress(){
@@ -48873,7 +48988,9 @@ body.mobile-tablet-device .pos-keyboard-btn{
       if(event.isPrimary === false || searchButtonPress) return;
       const btn = getOrderUserSearchButton(event);
       if(!btn || event.isPrimary === false) return;
-      searchButtonPress = { btn, id:event.pointerId ?? event.changedTouches?.[0]?.identifier };
+      pendingSearchClicks.delete(btn);
+      const point=event.changedTouches?.[0] || event;
+      searchButtonPress = {btn,id:event.pointerId ?? point.identifier,x:point.clientX,y:point.clientY,top:btn.parentNode.scrollTop,query:state.searchTerm};
       orderUserSearchSelecting = true;
     }
     function endsSearchPress(event){
@@ -48882,7 +48999,10 @@ body.mobile-tablet-device .pos-keyboard-btn{
     }
     function finishSearchButtonPress(event){
       if(!endsSearchPress(event)) return;
+      const point=event.changedTouches?.[0] || event;
       const btn = searchButtonPress;
+      btn.moved=Math.hypot(point.clientX-btn.x,point.clientY-btn.y)>10;
+      pendingSearchClicks.set(btn.btn,btn);
       if(btn) window.setTimeout(() => {
         if(searchButtonPress === btn) releaseSearchButtonPress();
       }, 0);
@@ -48899,8 +49019,11 @@ body.mobile-tablet-device .pos-keyboard-btn{
       if(!btn) return;
       event.preventDefault();
       event.stopImmediatePropagation();
-      if(event.detail > 0 && searchButtonPress && (btn !== searchButtonPress.btn
-        || event.pointerId > 0 && searchButtonPress.id !== event.pointerId)) return;
+      const press=searchButtonPress || pendingSearchClicks.get(btn);
+      pendingSearchClicks.delete(btn);
+      if(event.detail>0 && ((!press && window.PointerEvent) || (press && (
+        press.moved || press.top!==btn.parentNode.scrollTop || press.query!==state.searchTerm ||
+        btn!==press.btn || (event.pointerId>0 && press.id!==event.pointerId)))))return;
       searchButtonPress = null;
       searchResultsPending = false;
       orderUserSearchSelecting = false;
@@ -48911,6 +49034,14 @@ body.mobile-tablet-device .pos-keyboard-btn{
       if(getOrderUserSearchButton(event)) event.preventDefault();
     }, true);
     document.addEventListener('click', handleOrderUserSearchSelect, true);
+    app.addEventListener('keydown',event=>{
+      if(event.isComposing || searchTermIsComposing || !['ArrowDown','ArrowUp'].includes(event.key))return;
+      const row=getOrderUserSearchButton(event),down=event.key==='ArrowDown';
+      if(!row && (event.target.id!=='searchTerm' || !down))return;
+      const target=row ? (down ? row.nextElementSibling : row.previousElementSibling || document.getElementById('searchTerm'))
+        : app.querySelector('#order-search-results .search-item');
+      if(target){event.preventDefault();target.focus();}
+    });
     if(window.PointerEvent){
       document.addEventListener('pointerdown', startOrderMenuSuggestionTap, true);
       document.addEventListener('pointermove', moveOrderMenuSuggestionTap, true);
@@ -48950,6 +49081,9 @@ body.mobile-tablet-device .pos-keyboard-btn{
           (app.contains(btn) || action==='winter-review-close' || action==='submit-order')){
         event.preventDefault();
         return;
+      }
+      if((removingDrink || !btn.isConnected) && btn.closest('.w3-formbody, .desk-cart, .order-form-section')){
+        event.preventDefault();return;
       }
       if(btn.hasAttribute('data-completion-feedback-key') && COMPLETION_SCROLL_GUARD_ACTIONS.has(action)){
         const seen = completionActionKey(btn.dataset.completionFeedbackKey);
@@ -49003,9 +49137,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
         'cancel-order-item-rent-tumbler',
         'decrease-order-item-qty',
         'increase-order-item-qty',
-        'add-order-item',
         'toggle-order-item-card',
-        'remove-order-item',
         'set-overdue-tumbler-action',
         'select-order-menu',
         'adjust-order-shot-count'
@@ -49744,13 +49876,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
         updateOrderItemQuantityView(idx);
       }
       else if(action === 'add-order-item'){
-        ensureOrderItemsRuntime();
-        state.orderItems = [...state.orderItems, createDefaultOrderItem()];
-        winterPickerState.delete(winterViewKey(state.orderItems.length-1));winterMenuView.delete(winterViewKey(state.orderItems.length-1));winterCupView.delete(winterViewKey(state.orderItems.length-1));winterCupReplace.delete(winterViewKey(state.orderItems.length-1));
-        state.expandedOrderItemIndex = state.orderItems.length - 1;
-        autoAssignOrderItemTumblers();
-        requestOrderScrollRestore();
-        render();
+        addDrinkToDraft();
       }
       else if(action === 'toggle-order-item-card'){
         const idx = Number(btn.dataset.index || 0);
@@ -49761,24 +49887,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
         restoreOrderScrollPosition(scrollSnapshot);
       }
       else if(action === 'remove-order-item'){
-        const idx = Number(btn.dataset.index || 0);
-        const scrollSnapshot = captureOrderScrollPosition();
-        ensureOrderItemsRuntime();
-        if(!(await releaseOrderItemAutoRentTumbler(idx, true)).ok) return false;
-        if(state.orderItems.length > 1){
-          state.orderItems = state.orderItems.filter((_, itemIndex) => itemIndex !== idx);
-          removeOrderPickerRow(idx);
-          removeWinterCupRow(idx);
-        }
-        if(Number(state.expandedOrderItemIndex) === idx){
-          state.expandedOrderItemIndex = Math.min(idx, state.orderItems.length - 1);
-        }else if(Number(state.expandedOrderItemIndex) > idx){
-          state.expandedOrderItemIndex = Number(state.expandedOrderItemIndex) - 1;
-        }
-        syncPendingOrderTumblerRuntime();
-        requestOrderScrollRestore();
-        render();
-        restoreOrderScrollPosition(scrollSnapshot);
+        await removeDrinkFromDraft(Number(btn.dataset.index));
       }
       else if(action === 'cancel-selected-user'){
         if(winterCupRecoveryBlocked){
@@ -66091,13 +66200,22 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
     assertUserMessageCloudSession(session,false);
     const publicOnly = opts.publicOnly === true || !window.HaetsalAdminAuth.isVerified();
     const constraints = [where(documentId(),'>=',userMessageDocPrefix),where(documentId(),'<',userMessageDocPrefix+'\uf8ff')];
-    if(publicOnly) constraints.push(where('data.targetType','==','ALL'),where('data.active','==',true));
+    if(publicOnly) constraints.push(
+      where('data.payloadKind','==','user-message'),where('data.targetType','==','ALL'),
+      where('data.active','==',true),where('data.deletedAt','==',''),where('data.targetUserIds','==',[])
+    );
     const q = query(combinedAppCollectionRef,...constraints);
     try{
       const snapshot = await runArchiveCloudPromiseWithTimeout(getDocsFromServer(q),ORDER_ARCHIVE_CLOUD_READ_TIMEOUT_MS,'사용자 메시지 조회 시간이 초과되었습니다.');
       assertUserMessageCloudSession(session,!publicOnly);
       const messages = [];
-      snapshot.forEach(row => { const message = normalizeUserMessageCloudPayload(row); if(message && !message.deletedAt) messages.push(message); });
+      snapshot.forEach(row => {
+        const message=normalizeUserMessageCloudPayload(row);
+        if(!message || message.deletedAt)return;
+        if(publicOnly && (message.targetType!=='ALL' || message.active!==true ||
+           !Array.isArray(message.targetUserIds) || message.targetUserIds.length))return;
+        messages.push(message);
+      });
       return {messages,count:messages.length,serverVerified:true,publicOnly,reason:String(opts.reason || 'user-message-read')};
     }catch(error){ if(window.HaetsalFirestoreQuotaGuard && typeof window.HaetsalFirestoreQuotaGuard.mark === 'function') window.HaetsalFirestoreQuotaGuard.mark(error); throw error; }
   }
