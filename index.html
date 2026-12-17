@@ -11665,6 +11665,202 @@ window.HaetsalCombinedApp = (function(){
     event.preventDefault();
     navBtn.click();
   });
+  // Browser entries contain only a depth marker. Previous account data and
+  // privileged views are never reconstructed from the browser's history.
+  const navigation=(()=>{
+    if(!window.history?.pushState)return {changed(){}};
+    const marker='haetsalV1';
+    const route=()=>screens.order.classList.contains('active')?'order':screens.tumbler.classList.contains('active')?'tumbler':'main';
+    const depth=()=>Math.min(Number(history.state?.[marker])||0,history.length-1);
+    const make=n=>({[marker]:n});
+    let last=depth(), backPending=false, stepping=false;
+    const stack=[];
+    let previousOwner='',activeKey='';
+    // Remember only that an input changed, never its value. Nested dialogs can
+    // replace the underlying form, so keep this flag per open layer.
+    const editedDialogs=new Set();
+    function noteEdit(event){
+      const field=event.target;
+      if(!field.closest?.('.modal-backdrop,.tm-modal-backdrop') || field.type==='password' ||
+          !screen().contains(field))return;
+      const dialog=layer();
+      if(dialog.dialog)editedDialogs.add(dialog.key);
+    }
+    document.addEventListener('input',noteEdit,true);
+    document.addEventListener('change',noteEdit,true);
+    const scope=()=>[window.firebaseAuthUser?.uid||'',window.OrderModule?.state?.appRole||'',
+      window.OrderModule?.state?.selectedUserId||'',window.TumblerModule?.state?.selectedStaffId||''].join('|');
+    const screen=()=>screens[route()];
+    function layer(){
+      const page=route(),root=screen();
+      if(page==='main')return {key:'main'};
+      const s=window.OrderModule?.state, t=window.TumblerModule?.state;
+      const dialogs=root.querySelectorAll('.modal-backdrop,.tm-modal-backdrop');
+      const box=dialogs[dialogs.length-1];
+      if(box){
+        const close=box.querySelector('[data-action="close-own-history-detail"],[data-action="close-admin-history-order-detail"]')||
+          box.querySelector('[data-action^="close-"],[data-action="winter-review-close"],[data-action="cancel-manager-queue-entry"],[data-t-action="close-modal"]');
+        return {key:'dialog:'+(close?.dataset.action||close?.dataset.tAction||'unknown'),close,dialog:true};
+      }
+      if(page==='tumbler')return t?.selectedStaffId?{key:'staff',close:root.querySelector('[data-t-action="clear-selected-staff"]')}:{key:'tumbler',home:true};
+      if(s?.currentView==='ORDER_MAIN'){
+        if(!s.selectedUserId)return {key:'lookup',home:true};
+        const inner=root.querySelector('.w3-back-groups')||root.querySelector('.w3-searchMode[aria-expanded="true"]:not([hidden])');
+        if(inner)return {key:'category',close:inner};
+        const cancel=root.querySelector('[data-action="winter-picker-cancel"]');
+        if(cancel)return {key:'picker',close:cancel};
+        if(root.querySelector('.w3-cat'))return {key:'categories',close:root.querySelector('[data-action="cancel-selected-user"]')};
+        return {key:'drink',close:root.querySelector('[data-action="winter-menu-change"]')};
+      }
+      if(s?.currentView==='ORDER_COMPLETE')return {key:'confirmed',close:root.querySelector('[data-action="go-order-main"]')};
+      if(s?.currentView?.endsWith('_DASHBOARD'))return {key:'work:'+s.dashboardTab,tab:s.dashboardTab};
+      return {key:'order',home:true};
+    }
+    function push(){
+      try{history.pushState(make(last+1),'');last++;}catch{}
+    }
+    function pop(n){
+      if(!last||backPending||n<1)return;
+      backPending=true;
+      history.go(-Math.min(n,last));
+    }
+    function snapshot(el){
+      const parent=el?.closest?.('.modal');
+      return {top:window.scrollY,inside:parent?.scrollTop,action:el?.dataset.action,ordinal:el?.dataset.action?
+        Array.from(screen().getElementsByTagName('button')).filter(b=>b.dataset.action===el.dataset.action).indexOf(el):-1};
+    }
+    function restore(pos){
+      if(!pos)return;
+      requestAnimationFrame(()=>{
+        if(pos.action && pos.ordinal>=0){
+          const target=Array.from(screen().querySelectorAll('[data-action]')).filter(b=>b.dataset.action===pos.action)[pos.ordinal];
+          if(target?.isConnected && !target.disabled && !/^(open-user-detail|select-user)$/.test(pos.action)){
+            target.focus({preventScroll:true});
+            if(pos.inside!=null&&target.closest('.modal'))target.closest('.modal').scrollTop=pos.inside;
+          }
+        }
+        if(Math.abs(window.scrollY-pos.top)>1)window.scrollTo(0,pos.top);
+      });
+    }
+    function changed(prev,position){
+      if(stepping||backPending)return;
+      const next=layer();
+      if(prev?.dialog && next.key!==prev.key && (!next.dialog || stack.some(item=>item.key===next.key)))editedDialogs.delete(prev.key);
+      if(next.key==='main'||next.key==='lookup'||next.key==='confirmed')editedDialogs.clear();
+      if(next.key==='main'){stack.length=0;activeKey='';pop(last);return;}
+      if(next.key===prev?.key&&last)return;
+      if(activeKey===next.key && last)return;
+      activeKey=next.key;
+      previousOwner=scope();
+      if(next.key==='confirmed' || next.key==='lookup'){
+        stack.length=0;
+        if(last>1)pop(last-1);
+        if(!last)push();
+        return;
+      }
+      if(!prev){if(!last)push();return;}
+      let found=stack.length-1;
+      while(found>=0 && stack[found].key!==next.key)found--;
+      if(found>=0){
+        const n=stack.length-found;
+        stack.length=found;
+        pop(n);return;
+      }
+      if(!next.dialog && prev.dialog){
+        if(next.tab||next.key==='categories')stack.length=0;
+        return;
+      }
+      stack.push({key:prev.key,tab:prev.tab,pos:position});
+      push();
+    }
+    function back(){
+      const now=layer(),s=window.OrderModule?.state;
+      if(now.key==='main'){stack.length=0;return;}
+      if(previousOwner!==scope()){stack.length=0;previousOwner=scope();}
+      const previous=stack[stack.length-1];
+      if(window.OrderModule?.navigationBusy?.()||now.close?.disabled){push();return;}
+      if(now.key==='drink'){
+        if(!window.confirm('작성 중인 주문을 닫고 사용자 검색으로 돌아갈까요?')){push();return;}
+        const close=screen().querySelector('[data-action="cancel-selected-user"]');
+        if(!close)return;
+        now.close=close;
+      }
+      if(now.close){
+        const action=now.close.dataset.action;
+        const checkChanges=now.dialog && editedDialogs.has(now.key) &&
+          !['close-own-settings','close-cancel-order','close-user-detail','close-edit-user','close-add-user',
+            'close-login-modal','close-user-pw-modal','close-offline-coupon-use'].includes(action);
+        if((checkChanges || action==='close-edit-order' || window.OrderModule?.adminDraftAtRisk?.(action)) &&
+            !window.confirm('저장하지 않은 변경을 취소할까요?')){push();return;}
+        if((now.close.dataset.action==='close-user-detail' && s?.userDetailEditMode ||
+            now.close.dataset.action==='close-edit-user' || now.close.dataset.action==='close-add-user') &&
+            !window.confirm('저장하지 않은 사용자 변경을 취소할까요?')){push();return;}
+        if(now.close.dataset.action==='close-own-settings' && window.OrderModule?.settingsChanged?.() &&
+            !window.confirm('저장하지 않은 개인설정 변경을 취소할까요?')){push();return;}
+        if(now.key==='categories' && (s?.pendingOrderTumblers?.length||s?.orderMemo||s?.orderItems?.some(i=>i.itemMemo||i.selectedMenuName)) && !window.confirm('작성 중인 주문에서 나갈까요?')){push();return;}
+        now.close.click();
+      }else if(now.dialog){return;}
+      else if(now.tab){
+        const allowed=(s.appRole==='ADMIN' && window.HaetsalAdminAuth?.isVerified()) ||
+          (s.appRole==='MANAGER' && window.HaetsalManagerAuth?.isVerified());
+        const wanted=previous?.tab || 'ORDERS';
+        const tab=allowed && [...screen().querySelectorAll('[data-action="set-dashboard-tab"]')].find(btn=>btn.dataset.value===wanted);
+        if(tab && now.tab!==wanted)tab.click();
+        else showRoute('main');
+      }else if(now.home){
+        if(now.key==='lookup')window.OrderModule?.clearLookupForNavigation?.();
+        showRoute('main');
+      }
+      else{push();return;}
+      setTimeout(()=>{
+        const after=layer();activeKey=after.key;
+        if(after.key===now.key){push();return;}
+        editedDialogs.delete(now.key);
+        if(after.key===previous?.key){stack.pop();restore(previous.pos);}
+        if(after.key==='main'){stack.length=0;activeKey='';pop(last);}
+        else if(after.key==='lookup'&&last>1){stack.length=0;pop(last-1);}
+        else if(!last)push();
+      },0);
+    }
+    window.addEventListener('popstate',event=>{
+      const target=Number(event.state?.[marker])||0;
+      const before=last;last=target;
+      if(backPending){backPending=false;return;}
+      if(target>=before){
+        if(target===before)return;
+        if(before===0 && route()==='main' && target===1 && window.OrderModule?.state?.currentView==='ORDER_MAIN' &&
+            !window.OrderModule.state.selectedUserId && window.OrderModule.state.appRole==='GUEST'){
+          window.OrderModule.clearLookupForNavigation();
+          showRoute('order');activeKey='lookup';
+        }else{
+          // An abandoned modal or a previous account cannot be recreated from Forward.
+          pop(target-before);
+        }
+        return;
+      }
+      stepping=true;
+      try{back();}finally{setTimeout(()=>{stepping=false;},0);}
+    });
+    document.addEventListener('click',event=>{
+      const el=event.target.closest?.('[data-action],[data-nav],[data-t-action]');
+      if(!el||stepping||backPending||el.disabled||!screen().contains(el))return;
+      const action=el.dataset.action||el.dataset.tAction||'';
+      if(!el.dataset.nav&&!/^(?:open-|close-|cancel-|select-|set-dashboard-tab|winter-(?:menu-change|picker-cancel|group|search-mode|review|open-history)|go-|add-order-item|confirm-|logout-|clear-selected-staff|edit-current-order)/.test(action))return;
+      const prev=layer(),pos=snapshot(el);
+      if(el.dataset.nav==='main' && prev.key==='lookup')window.OrderModule?.clearLookupForNavigation?.();
+      setTimeout(()=>changed(prev,pos),0);
+    },true);
+    document.addEventListener('input',event=>{
+      if(event.target.id!=='searchTerm'||route()!=='order'||stepping||backPending)return;
+      const prev=layer();
+      if(prev.key==='lookup')setTimeout(()=>changed(prev),0);
+    },true);
+    try{
+      history.replaceState(make(last),'');
+      history.scrollRestoration='manual';
+    }catch{}
+    return {changed};
+  })();
   return { showRoute };
 })();
 </script>
@@ -11882,8 +12078,8 @@ window.HaetsalFullscreen = (function(){
 </script>
 <script>
 window.HaetsalRuntimeGuard = (function(){
-  const APP_BUILD_NUMBER = 202612172100;
-  const APP_BUILD_LABEL = '20261217_2100';
+  const APP_BUILD_NUMBER = 202612172140;
+  const APP_BUILD_LABEL = '20261217_2140';
   const WRITE_SCHEMA_VERSION = 5;
   const IDLE_LIMIT_MS = 3 * 60 * 60 * 1000;
   const realtimeUnsubscribers = new Set();
@@ -50040,6 +50236,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
         render();
       }
       else if(action === 'open-user-history'){
+        state.historyFromUserDetail = state.viewingUserId===btn.dataset.userId;
         state.viewingUserId = null;
         state.editingUserId = null;
         state.historyUserId = btn.dataset.userId;
@@ -50049,6 +50246,11 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
         hydrateLatestCouponRecalcForUser(btn.dataset.userId, { renderAfter:true, force:true });
       }
       else if(action === 'close-user-history'){
+        if(state.historyFromUserDetail && state.appRole==='ADMIN' && isFirebaseAdminVerified() &&
+            state.currentView==='ADMIN_DASHBOARD' && getUserById(state.historyUserId)){
+          state.viewingUserId=state.historyUserId;
+        }
+        state.historyFromUserDetail=false;
         state.historyUserId = null;
         state.adminHistoryDetailOrderId = '';
         if(state.couponHistoryRecoveryReturnFromUserHistory){
@@ -50436,6 +50638,42 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
     };
 
     window.OrderModule = {
+      adminDraftAtRisk(action){
+        if(action==='close-cancel-order'){
+          const original=getOrderById(state.cancelOrderTargetId)?.cancelReason || '';
+          return state.cancelOrderReason!==original;
+        }
+        if(action==='close-offline-coupon-use'){
+          const d=state.offlineCouponUseData;
+          return !!(state.offlineCouponUseEditId || state.offlineCouponUseSearch ||
+            d && (d.userId || d.usedDate!==getTodayString() || Number(d.amount)!==1 || d.reason!=='앱 미사용일 수기 차감'));
+        }
+        if(action==='close-settings-panel'){
+          if(state.activeSettingsPanel==='NOTICE')return state.noticeLinkDraft!==(state.sysSettings.noticeLink||'');
+          const h=state.holidayDraft;
+          return !!(state.activeSettingsPanel==='HOLIDAY' && (state.holidayEditId ||
+            h && (h.date!==getTodayString() || h.name || h.memo)) || state.userMessageUserSearch);
+        }
+        return false;
+      },
+      clearLookupForNavigation(){
+        if(state.selectedUserId||state.currentView!=='ORDER_MAIN')return;
+        state.searchTerm='';
+        const input=app.querySelector('#searchTerm');
+        if(input)input.value='';
+        const matches=app.querySelector('#order-search-results');
+        if(matches)matches.textContent='';
+      },
+      navigationBusy:()=>!!(state.loginInFlight||state.isSubmittingOrder||state.bulkCouponChangeInFlight||
+        state.userDetailSaveInFlight||state.editOrderSaveInFlight||winterFinalSubmissionBusy||
+        orderRentReleaseInFlight||orderRentAssignmentInFlight||winterCupAssignmentBusy||ownSettingsSaveInFlight),
+      settingsChanged(){
+        const saved=state.ocSettingsOriginal;
+        return !!saved && (state.ocNickname!==saved.nickname||state.ocDept!==saved.dept||
+          state.ocDefaultLocation!==saved.defaultLocation||state.ocTumblerInfo!==saved.tumblerInfo||
+          !!state.ocIsSecure!==!!saved.password||state.ocPassword!==saved.password||
+          !!state.ocNewPersonalTumbler||state.ocPersonalTumblers?.some(row=>!saved.personalLabels.includes(row.label)));
+      },
       bindProfileStore,
       async canCancelReadyDelivery(order, mutation, intent){
         if(mutation.readyDelivery){
