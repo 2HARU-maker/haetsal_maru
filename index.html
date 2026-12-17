@@ -11705,6 +11705,52 @@ window.HaetsalViewRestore = (function(){
   .winter-receipt .wr-ticket dl>div:not(.wr-used):not(.wr-balance){grid-template-columns:1fr;gap:3px}
 }
 </style>
+<style id="winter-phone-confirm">
+.modal-backdrop.wc-shade{
+  box-sizing:border-box;padding:12px;
+  padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));
+  height:var(--app-height,100vh);height:100dvh;
+}
+.wc-shade .wc-dialog{
+  display:flex;flex-direction:column;max-height:100%;max-width:32rem;min-width:0;
+  padding:0;border-radius:20px;background:#fffaf3;color:#312820;
+  font-size:1rem;line-height:1.45;overflow-wrap:anywhere;word-break:keep-all;
+}
+.wc-dialog .wc-scroll{min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:6px 16px 1px}
+.wc-dialog .wc-top,.wc-dialog .wc-row,.wc-dialog .wc-total{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.wc-dialog .wc-top span{display:flex;align-items:center;gap:6px;font-weight:750;color:#124533;font-size:.94rem}
+.wc-dialog .wc-top i{width:34px;height:34px;background:url('logo.png') center/contain no-repeat}
+.wc-dialog button{font:inherit;font-weight:700;min-width:0;min-height:46px;color:#124533;background:none;border:0;white-space:normal}
+.wc-dialog .wc-top button{width:46px;font-size:1.55rem;margin-right:-8px;padding:0}
+.wc-dialog :focus-visible{outline:3px solid #2169ae;outline-offset:-3px}
+.wc-dialog h3{font-size:1.23rem;line-height:1.35;margin:0 0 6px}
+.wc-dialog .wc-user{font-size:.94rem;margin-bottom:10px}
+.wc-dialog .wc-user strong{margin-left:6px}
+.wc-dialog ul{list-style:none;margin:0;padding:0}
+.wc-dialog li,.wc-dialog .wc-row{padding:11px 0;border-top:1px solid #d9cebd}
+.wc-dialog li>div:not(.wc-drink){margin:4px 0 0 3.25rem;color:#51473e;font-size:.94rem}
+.wc-dialog .wc-drink{display:grid;grid-template-columns:2.75rem minmax(0,1fr) auto;align-items:baseline;gap:.5rem}
+.wc-dialog .wc-drink span{text-align:center;font-size:.81rem;font-weight:800;border-radius:2rem;padding:2px 0}
+.wc-dialog .wc-hot{background:#fce1d9;color:#922b20}
+.wc-dialog .wc-ice{background:#ddedf9;color:#114e82}
+.wc-dialog svg{width:1.1em;height:1.1em;vertical-align:-.2em;margin-right:5px;stroke:#124533;fill:none;stroke-width:1.8}
+.wc-dialog .wc-row{align-items:baseline;flex-wrap:wrap;font-size:.95rem}
+.wc-dialog .wc-row strong,.wc-dialog li div b{color:#104b35}
+.wc-dialog .wc-total{flex-wrap:wrap;gap:3px 8px;color:#104b35;background:#e8efdf;border-radius:11px;padding:10px 12px;font-weight:750}
+.wc-dialog .wc-total span{flex:1 0 100%;font-size:.9rem;text-align:right;font-weight:500}
+.wc-dialog .wc-actions{flex:none;display:grid;grid-template-columns:minmax(0,45fr) minmax(0,55fr);gap:10px;padding:12px 16px 16px}
+.wc-dialog .wc-actions button{padding:9px 4px;border:1px solid #104b35;border-radius:11px;word-break:keep-all;overflow-wrap:anywhere}
+.wc-dialog .wc-actions [data-action="submit-order"]{color:white;background:#104b35}
+.wc-dialog button:disabled{opacity:.7}
+@media(max-width:360px),(max-width:23em){
+  .wc-dialog li>div:not(.wc-drink){margin-left:0}
+  .wc-dialog .wc-actions button{font-size:.94rem}
+}
+@media(max-height:440px){
+  .wc-dialog .wc-actions{padding-block:6px}
+  .wc-dialog .wc-actions button{padding-block:4px}
+}
+</style>
 </head>
 <body>
 <section id="view-restore-screen" aria-labelledby="view-restore-title">
@@ -12267,8 +12313,8 @@ window.HaetsalFullscreen = (function(){
 </script>
 <script>
 window.HaetsalRuntimeGuard = (function(){
-  const APP_BUILD_NUMBER = 202612180805;
-  const APP_BUILD_LABEL = '20261218_0805';
+  const APP_BUILD_NUMBER = 202612180818;
+  const APP_BUILD_LABEL = '20261218_0818';
   const WRITE_SCHEMA_VERSION = 5;
   const IDLE_LIMIT_MS = 3 * 60 * 60 * 1000;
   const realtimeUnsubscribers = new Set();
@@ -15625,7 +15671,60 @@ window.HaetsalSharedStore = (function(){
       return JSON.stringify([String(state.selectedUserId || ''),state.orderItems,state.deliveryType,state.tempLocation,state.overdueTumblerAction,state.showMemoInput ? state.orderMemo : '',calculateOrderCouponCostFromItems(state.orderItems),state.orderItems.map(item => getActiveOrderMenuCatalogItem(item.menuName))]);
     }
 
+    function renderPhoneReviewDrink(item){
+      const options = getWinterDrinkOptionLabels(item);
+      if(item.whippedCreamAdded === true) options.push('생크림 추가');
+      const shot = getShotAdjustmentLabel(item);
+      if(shot) options.push(shot);
+      const hot = String(item.temp).toUpperCase() === 'HOT';
+      const qty = Number(item.quantity || 1);
+      const cup = getOrderItemCupSummary(item);
+      const kind = item.cupType === 'TUMBLER' && qty === 1
+        ? (item.assignedTumblerKind === 'rent' ? '대여컵' : item.assignedTumblerKind === 'personal' ? '개인컵' : '') : '';
+      return `<li>
+        <div class="wc-drink"><span class="${hot ? 'wc-hot' : 'wc-ice'}">${hot ? 'HOT' : 'ICE'}</span>
+          <strong>${escapeHtml(winterMenuDisplayName(item.menuName || '메뉴명 없음'))}</strong><b>${qty}잔</b></div>
+        ${options.length ? '<div>'+escapeHtml(options.join(' · '))+'</div>' : ''}
+        <div><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 7h14l-2 14H7zM6 7V3h12v4M3 7h18"/></svg>${kind && !cup.startsWith(kind) ? kind+' · ' : ''}${escapeHtml(cup)}</div>
+        ${item.itemMemo ? '<div><b>음료 요청</b> '+escapeHtml(item.itemMemo)+'</div>' : ''}
+      </li>`;
+    }
+
+    function renderPhoneOrderReview(user){
+      const items = state.orderItems;
+      const cost = calculateOrderCouponCostFromItems(items);
+      // Preview only. Submission still validates the current balance independently.
+      const raw = user.coupons;
+      const known = (typeof raw === 'number' || (typeof raw === 'string' && raw.trim() !== '')) &&
+        Number.isSafeInteger(Number(raw)) && Number.isSafeInteger(cost);
+      const delivery = state.deliveryType === 'DELIVERY';
+      return `<div class="modal-backdrop wc-shade">
+        <div class="modal wc-dialog" role="dialog" aria-modal="true" aria-labelledby="wc-title">
+          <div class="wc-scroll" tabindex="0" aria-label="주문 상세">
+            <div class="wc-top"><span><i aria-hidden="true"></i>햇살마루${winterIcon('snow')}</span>
+              <button type="button" aria-label="주문서로 돌아가기" data-action="winter-review-close">×</button></div>
+            <h3 id="wc-title">주문 내용 확인</h3>
+            <div class="wc-user">주문자 <strong>${escapeHtml(user.name)}${user.dept ? ' ('+escapeHtml(user.dept)+')' : ''}</strong></div>
+            <ul>${items.map(renderPhoneReviewDrink).join('')}</ul>
+            <div class="wc-row"><b>수령방법</b><strong>${delivery ? '배달 · '+escapeHtml(state.tempLocation) : '매장 픽업'}</strong></div>
+            ${state.showMemoInput && state.orderMemo ? '<div class="wc-row"><b>전체 요청</b><span>'+escapeHtml(state.orderMemo)+'</span></div>' : ''}
+            <div class="wc-total"><div>총 ${getOrderTotalQuantityFromItems(items)}잔</div>
+              <div>쿠폰 ${cost}장 차감 예정</div>
+              <span>차감 후 예상 잔여 쿠폰 <b>${known ? (Number(raw)-cost)+'장' : '확인 필요'}</b></span></div>
+          </div>
+          <div class="wc-actions">
+            <button type="button" data-action="winter-review-close">돌아가서 수정</button>
+            <button type="button" data-action="submit-order">주문 접수</button>
+          </div>
+        </div>
+      </div>`;
+    }
+
     function renderWinterOrderReview(){
+      if(window.matchMedia?.('(max-width:699px), (max-width:960px) and (max-height:500px) and (pointer:coarse)')?.matches){
+        const user = getUserById(state.selectedUserId);
+        if(user) return renderPhoneOrderReview(user);
+      }
       return modalShell(`<div class="modal-head"><h3>주문 내용 확인</h3><button type="button" class="modal-close" data-action="winter-review-close" aria-label="주문서로 돌아가기">×</button></div><p>아래 내용을 확인한 뒤 주문을 접수해주세요.</p>${state.orderItems.map(item=>`<div class="winter-review-line"><strong>${escapeHtml(getMenuNameWithWhippedCream(item))}</strong><div>${escapeHtml(orderTempLabel(item.temp))} · ${Number(item.quantity || 1)}잔</div><div>${escapeHtml(getOrderItemCupSummary(item))}</div>${item.itemMemo ? `<div>음료 요청: ${escapeHtml(item.itemMemo)}</div>` : ''}</div>`).join('')}<p>${state.deliveryType === 'DELIVERY' ? '배달 · ' + escapeHtml(state.tempLocation) : '매장 픽업'}</p>${state.showMemoInput && state.orderMemo ? `<p>전체 요청: ${escapeHtml(state.orderMemo)}</p>` : ''}<p><strong>총 ${getOrderTotalQuantityFromItems(state.orderItems)}잔 · 쿠폰 ${calculateOrderCouponCostFromItems(state.orderItems)}장 차감</strong></p><div class="modal-actions winter-confirm-actions"><button type="button" class="btn btn-gray" data-action="winter-review-close">돌아가서 수정</button><button type="button" class="btn btn-amber" data-action="submit-order">주문 접수</button></div>`, 'large');
     }
 
@@ -15664,7 +15763,10 @@ window.HaetsalSharedStore = (function(){
         if(rail)for(const category of rail.querySelectorAll('button'))category.setAttribute('aria-pressed',String(category.dataset.group===winterMenuView.get(key)));
       }else if(action === 'winter-review-close'){
         if(winterFinalSubmissionBusy)return;
-        state.winterOrderReview = ''; requestOrderScrollRestore(); render(); return;
+        const phoneReview = btn.closest('.wc-dialog');
+        state.winterOrderReview = ''; requestOrderScrollRestore(); render();
+        if(phoneReview) app.querySelector('[data-action="winter-review"]')?.focus({preventScroll:true});
+        return;
       }else if(action === 'winter-review'){
         if(!state.selectedUserId || state.isSubmittingOrder || winterFinalSubmissionBusy || orderRentReleaseInFlight || orderRentAssignmentInFlight) return;
         ensureOrderItemsRuntime();
@@ -42590,6 +42692,21 @@ body.mobile-tablet-device .pos-keyboard-btn{
     const app = root.querySelector('.order-app');
     orderAppUiReady = true;
     const modalRoot = root.querySelector('.order-modal-root');
+    modalRoot.addEventListener('keydown', event=>{
+      const dialog = event.target.closest?.('.wc-shade:last-child .wc-dialog');
+      if(!dialog) return;
+      if(event.key === 'Escape'){
+        event.preventDefault();
+        dialog.querySelector('[data-action="winter-review-close"]').click();
+      }else if(event.key === 'Tab'){
+        const first = dialog.querySelector('.wc-scroll');
+        const last = dialog.querySelector('button:not(:disabled):last-child[data-action="submit-order"]') || first;
+        if(event.shiftKey ? event.target === first : event.target === last){
+          event.preventDefault();
+          (event.shiftKey ? last : first).focus();
+        }
+      }
+    });
     let autoReturnTimer = null;
     let autoReturnInterval = null;
     let autoReturnOrderId = null;
@@ -43768,7 +43885,19 @@ body.mobile-tablet-device .pos-keyboard-btn{
       const preserveMessageModal = messageModalKey && messageModalKey === renderedUserMessageModalKey && modalRoot.querySelector('#userMessageTitle');
       // Shared updates keep the native select and composing input attached.
       if(!preserveOwnSettings && !preserveEditModal && !preserveMessageModal && (!couponModalKey || couponModalKey !== renderedCouponModalKey || !modalRoot.querySelector('#couponReason'))){
+        const review = state.winterOrderReview && modalRoot.querySelector('.wc-shade:last-child .wc-scroll');
+        const reviewTop = review && review.scrollTop;
+        const reviewFocus = review ? Array.from(review.parentElement.querySelectorAll('button')).indexOf(document.activeElement) : -1;
         modalRoot.innerHTML = renderModals();
+        if(state.winterOrderReview){
+          const dialog = modalRoot.querySelector('.wc-shade:last-child .wc-dialog');
+          if(dialog){
+            const body = dialog.querySelector('.wc-scroll');
+            body.scrollTop = reviewTop || 0;
+            const target = dialog.querySelectorAll('button')[reviewFocus] || body;
+            target.focus({preventScroll:true});
+          }
+        }
         renderedCouponModalKey = couponModalKey;
         renderedUserMessageModalKey = messageModalKey;
       }
