@@ -11526,6 +11526,25 @@ window.HaetsalCombinedApp = (function(){
     order: document.getElementById('order-screen'),
     tumbler: document.getElementById('tumbler-screen')
   };
+  // Prepare the selected local faces in idle slots, once per page, without hidden DOM.
+  const winterWeights=[850,700,800,650,600,900,500,550,670,780];
+  let winterFontTask=false;
+  function prepareWinterControls(){
+    if(winterFontTask || !winterWeights.length || !window.requestIdleCallback)return;
+    winterFontTask=true;
+    window.requestIdleCallback(function prepare(){
+      winterFontTask=false;
+      if(document.hidden || !screens.order.classList.contains('active'))return;
+      const root=screens.order.querySelector('.w3-screen');
+      if(!root || root.querySelector('.order-temp-stack') || root.querySelector('#loginEmail'))return;
+      const ctx=document.createElement('canvas').getContext('2d');
+      if(!ctx)return;
+      ctx.font=winterWeights.shift()+' 16px '+getComputedStyle(root).fontFamily;
+      ctx.measureText('온도 수량 ICE HOT − 0 ＋ 옵션 샷 연하게 진하게 디카페인 음료별 요청사항 개인컵 텀블러 대여 매장컵 일회용컵');
+      prepareWinterControls();
+    });
+  }
+
   function showRoute(name){
     Object.keys(screens).forEach(key => {
       screens[key].classList.toggle('active', key === name);
@@ -11535,6 +11554,7 @@ window.HaetsalCombinedApp = (function(){
     if(name === 'order' && window.OrderModule){
       if(window.OrderModule.refreshFromShared) window.OrderModule.refreshFromShared();
       if(window.OrderModule.render) window.OrderModule.render();
+      prepareWinterControls();
     }
     if(name === 'tumbler' && window.TumblerModule){
       if(window.TumblerModule.refreshFromShared) window.TumblerModule.refreshFromShared();
