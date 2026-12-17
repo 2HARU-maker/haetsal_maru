@@ -6,7 +6,7 @@ const source = fs.readFileSync(path.join(__dirname, '..', '..', 'index.html'), '
 function extract(name) {
   const start = source.indexOf(`    function ${name}(`);
   assert(start >= 0, `Missing ${name}`);
-  const end = source.indexOf('\n    function ', start + 1);
+  const end = source.indexOf('\n    }', start + 1) + 6;
   assert(end > start, `Missing end of ${name}`);
   return source.slice(start, end);
 }
@@ -37,7 +37,7 @@ const context = vm.createContext({
     ? {set outerHTML(value){sectionHTML=value;currentTop=0;}}
     : {focus:options=>{assert.equal(options.preventScroll,true);focused=selector;}}}
 });
-for (const name of ['getOrderItemCupSummary','groupAdjacentOrderDisplayItems','renderOrderItemLines','renderEditOrderItemsSection','selectEditOrderItem','showOrderEditValidation']) vm.runInContext(extract(name),context);
+for (const name of ['normalizeWinterDrinkOptions','winterDrinkOptionsKey','getWinterDrinkOptionLabels','getOrderItemCupSummary','groupAdjacentOrderDisplayItems','renderOrderItemLines','renderEditOrderItemsSection','selectEditOrderItem','showOrderEditValidation']) vm.runInContext(extract(name),context);
 
 assert.equal(context.getOrderItemCupSummary(items[1]),'1잔째 파란 컵 · 2잔째 일회용컵');
 const work = context.renderOrderItemLines({items},'work');
@@ -157,7 +157,7 @@ const linked=vm.createContext({state:linkedState,ORDER_COUPON_POLICY_VERSION:2,
   isOrderItemShotCountTouched:()=>false,isMenuWhippedCreamAllowed:()=>false,isMenuUsesMilk:()=>false,
   normalizeShotCount:(value,fallback=0)=>Number(value==null?fallback:value)
 });
-for(const name of ['safeJsonClone','createDefaultOrderItem','normalizeOrderTumblerAssignment','getValidOrderCupType','createOrderUnitChoiceFromItem','normalizeOrderUnitChoice','hasExplicitOrderUnitTumblerAssignment','normalizeOrderUnitChoiceForGroupedMode','normalizeOrderUnitChoicesForItem','createEmptyOrderTumblerUnitChoice','clearOrderItemTumblerAssignment','isOrderUnitCupChoiceFilled','getOrderUnitTumblerAssignmentKey','normalizeOrderItemsForStorage','getTumblerAssignmentKey','hasItemTumblerAssignment','isRentalTumblerAssignment','getOrderTumblerAssignmentIssue','getEditOrderTumblerValidationIndex','createEditOrderUnitChoicesFromSource','groupAdjacentOrderDisplayItems','getOrderItemsForDisplay','cloneOrderItemsForEdit'])vm.runInContext(extract(name),linked);
+for(const name of ['normalizeWinterDrinkOptions','winterDrinkOptionsKey','safeJsonClone','createDefaultOrderItem','normalizeOrderTumblerAssignment','getValidOrderCupType','createOrderUnitChoiceFromItem','normalizeOrderUnitChoice','hasExplicitOrderUnitTumblerAssignment','normalizeOrderUnitChoiceForGroupedMode','normalizeOrderUnitChoicesForItem','createEmptyOrderTumblerUnitChoice','clearOrderItemTumblerAssignment','isOrderUnitCupChoiceFilled','getOrderUnitTumblerAssignmentKey','normalizeOrderItemsForStorage','getTumblerAssignmentKey','hasItemTumblerAssignment','isRentalTumblerAssignment','getOrderTumblerAssignmentIssue','getEditOrderTumblerValidationIndex','createEditOrderUnitChoicesFromSource','groupAdjacentOrderDisplayItems','getOrderItemsForDisplay','cloneOrderItemsForEdit'])vm.runInContext(extract(name),linked);
 const rentalRow=(name,label,id='')=>({temp:'ICE',menuName:name,cupType:'TUMBLER',quantity:1,itemMemo:'',couponPolicyVersion:2,couponMenuNameSnapshot:name,usesMilkSnapshot:false,couponCostPerCup:1,couponCostTotal:1,assignedTumblerLabel:label,assignedTumblerKind:id?'rent':'personal',assignedTumblerId:id});
 const duplicateRows=[rentalRow('다른 음료','개인 컵'),rentalRow('라테','대여 1','r1'),rentalRow('라테','대여 1','r1')];
 const duplicateBefore=JSON.stringify(duplicateRows);
