@@ -12078,8 +12078,8 @@ window.HaetsalFullscreen = (function(){
 </script>
 <script>
 window.HaetsalRuntimeGuard = (function(){
-  const APP_BUILD_NUMBER = 202612172140;
-  const APP_BUILD_LABEL = '20261217_2140';
+  const APP_BUILD_NUMBER = 202612172210;
+  const APP_BUILD_LABEL = '20261217_2210';
   const WRITE_SCHEMA_VERSION = 5;
   const IDLE_LIMIT_MS = 3 * 60 * 60 * 1000;
   const realtimeUnsubscribers = new Set();
@@ -34573,7 +34573,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
             const queueItem = readCompletedFollowupQueueLocal().find(item => item && item.orderId === order.id);
             if(queueItem && queueItem.liveSaved === true) removeCompletedFollowupSave(order.id);
             refreshArchivedCompletedOrdersAfterConfirmedSave(order);
-            saveData({ reason:'order-completed-document-confirmed', allowFullBackup:false, skipLiveOrderPersistence:true });
+            saveData({ reason:'order-completed-document-confirmed', allowFullBackup:false, skipLiveOrderPersistence:true, saveShared:false });
           }else{
             const resultError = result && result.error;
             if(isFirestorePermissionDeniedError(resultError)){
@@ -34603,7 +34603,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
       if(result && result.order && isOrderClosedStatus(result.order)){
         const appliedOrder = applyCompletedTransactionOrderToState(result.order, sourceLabel || 'order-completed-verified');
         saveCompletedDocumentAfterConfirmedCompletion(appliedOrder, sourceLabel || 'order-completed-verified');
-        saveData({ reason:'order-completed-transaction-confirmed', allowFullBackup:false, skipLiveOrderPersistence:true });
+        saveData({ reason:'order-completed-transaction-confirmed', allowFullBackup:false, skipLiveOrderPersistence:true, saveShared:false });
       }
       requestOrderLifecycleRender();
       return result;
@@ -35558,7 +35558,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
         }
         if(result && (result.ok || resultStatus === 'stage-updated' || resultStatus === 'already-stage' || resultStatus === 'already-advanced')){
           removeOrderStageTransitionRequest(activeRequest);
-          if(resultStatus === 'stage-updated') saveData({ reason:'order-stage-retry-confirmed', allowFullBackup:false, skipLiveOrderPersistence:true });
+          if(resultStatus === 'stage-updated') saveData({ reason:'order-stage-retry-confirmed', allowFullBackup:false, skipLiveOrderPersistence:true, saveShared:false });
           if(!opts.silent) requestOrderLifecycleRender();
           return result;
         }
@@ -35767,7 +35767,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
         }
         if(result && (result.ok || resultStatus === 'stage-updated' || resultStatus === 'already-stage' || resultStatus === 'already-advanced')){
           removeOrderStageTransitionRequest(lifecycleBase);
-          if(resultStatus === 'stage-updated') saveData({ reason:'order-stage-transaction-confirmed', allowFullBackup:false, skipLiveOrderPersistence:true });
+          if(resultStatus === 'stage-updated') saveData({ reason:'order-stage-transaction-confirmed', allowFullBackup:false, skipLiveOrderPersistence:true, saveShared:false });
           requestOrderLifecycleRender();
           if(successMessage !== '') showMessage(successMessage || '주문 단계가 변경되었습니다.');
           return;
