@@ -11526,11 +11526,10 @@ window.HaetsalFullscreen = (function(){
 </script>
 <script>
 window.HaetsalRuntimeGuard = (function(){
-  const APP_BUILD_NUMBER = 202612170110;
-  const APP_BUILD_LABEL = '20261217_0110';
+  const APP_BUILD_NUMBER = 202612171730;
+  const APP_BUILD_LABEL = '20261217_1730';
   const WRITE_SCHEMA_VERSION = 5;
   const IDLE_LIMIT_MS = 3 * 60 * 60 * 1000;
-  const ACTIVITY_KEY = 'haetsalmaru_last_activity_at_v1';
   const realtimeUnsubscribers = new Set();
   let stopped = false;
   let stoppedAt = '';
@@ -11546,14 +11545,6 @@ window.HaetsalRuntimeGuard = (function(){
     updatedAt:'',
     error:''
   };
-
-  function persistLastActivity(){
-    try{
-      if(window.localStorage){
-        window.localStorage.setItem(ACTIVITY_KEY, String(lastActivityAt));
-      }
-    }catch(error){}
-  }
 
   function getIdleMs(){
     return Date.now() - lastActivityAt;
@@ -11675,6 +11666,15 @@ window.HaetsalRuntimeGuard = (function(){
   function checkIdle(reason){
     if(stopped) return true;
     if(getIdleMs() >= IDLE_LIMIT_MS){
+      // A verified work queue receives orders even without keyboard/touch input.
+      // Do not apply this exemption to other views or unverified sessions.
+      const state = window.OrderModule?.state;
+      const role = window.HaetsalOperatorSession?.getRole?.();
+      if((role === 'ADMIN' || role === 'MANAGER') && state?.appRole === role
+        && state.currentView === role + '_DASHBOARD' && state.dashboardTab === 'ORDERS'
+        && document.getElementById('order-screen')?.classList.contains('active')){
+        return false;
+      }
       stop(reason || 'idle-timeout');
       return true;
     }
@@ -11691,7 +11691,6 @@ window.HaetsalRuntimeGuard = (function(){
     if(stopped) return;
     if(checkIdle('idle-timeout-before-activity')) return;
     lastActivityAt = Date.now();
-    persistLastActivity();
   }
 
   function registerRealtimeUnsubscribe(unsubscribe, label){
@@ -11711,7 +11710,7 @@ window.HaetsalRuntimeGuard = (function(){
   }
 
   ['pointerdown','keydown','touchstart','mousedown','input','change'].forEach(eventName => {
-    try{ document.addEventListener(eventName, recordActivity, true); }catch(error){}
+    try{ document.addEventListener(eventName, recordActivity, {capture:true, passive:true}); }catch(error){}
   });
   try{
     window.addEventListener('focus', function(){ checkIdle('idle-timeout-on-focus'); }, true);
@@ -11719,8 +11718,9 @@ window.HaetsalRuntimeGuard = (function(){
       if(!document.hidden) checkIdle('idle-timeout-on-visible');
     }, true);
   }catch(error){}
-  persistLastActivity();
-  window.setInterval(function(){ checkIdle('idle-timeout-interval'); }, 60000);
+  window.setInterval(function(){
+    if(!checkIdle('idle-timeout-interval')) window.HaetsalConnection?.checkInterrupted?.();
+  }, 60000);
 
   return {
     APP_BUILD_NUMBER,
@@ -22937,7 +22937,10 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
       if(protectedOrderSync || runtimeOrderChanged || protectedMenuCatalogSync || remoteGuardProtected){
         window.setTimeout(() => {
           try{
-            saveData({ reason:remoteGuardProtected ? 'legacy-remote-guard' : 'cloud-protection', allowFullBackup:false });
+            // A receive-side repair of stages, numbering or menu settings owns no memo edits.
+            // Keep the local safety copies and the separate legacy recovery path intact.
+            saveData({ reason:remoteGuardProtected ? 'legacy-remote-guard' : 'cloud-protection',
+              allowFullBackup:false, skipLiveOrderPersistence:!remoteGuardProtected });
           }catch(error){
             console.error('동기화 보호 저장 실패', error);
           }
@@ -41491,9 +41494,9 @@ body.mobile-tablet-device .pos-keyboard-btn{
       return anchor;
     }
 
-    function captureOrderScrollPosition(){
+    function captureOrderScrollPosition(knownOwner){
       const page = getOrderScrollContainer();
-      const dashboardOwner = getDashboardScrollOwner();
+      const dashboardOwner = knownOwner || getDashboardScrollOwner();
       const scrollingElement = document.scrollingElement || document.documentElement;
       return {
         view: state.currentView,
@@ -41501,7 +41504,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
         selectedUserId: state.selectedUserId || '',
         pageTop: page ? Number(page.scrollTop || 0) : 0,
         dashboardTop: getDashboardScrollTop(dashboardOwner),
-        dashboardAnchor: getDashboardOrderScrollAnchor(dashboardOwner),
+        dashboardAnchor: knownOwner ? null : getDashboardOrderScrollAnchor(dashboardOwner),
         windowTop: Number(window.pageYOffset || (scrollingElement ? scrollingElement.scrollTop : 0) || 0)
       };
     }
@@ -41589,16 +41592,40 @@ body.mobile-tablet-device .pos-keyboard-btn{
       });
     }
 
+    let dashboardAnchorTimer = null;
     document.addEventListener('scroll', event => {
+      if(!isDashboardView()) return;
       const current = getDashboardScrollOwner();
       const target = event.target === document || event.target === window
         ? (document.scrollingElement || document.documentElement)
         : event.target;
-      if(current && target === current && isDashboardView()){
+      if(current && target === current){
+        const previous = lastDashboardScrollSnapshot;
         lastDashboardScrollSnapshot = {
-          ...captureOrderScrollPosition(),
+          ...captureOrderScrollPosition(current),
           owner:current
         };
+        // Keep a usable card across a breakpoint change, even before the settling timer.
+        // Translate its offset between measurements instead of scanning on every scroll.
+        if(dashboardAnchorTimer != null) window.clearTimeout(dashboardAnchorTimer);
+        const saved = lastDashboardScrollSnapshot;
+        const reuse = dashboardAnchorTimer != null && previous?.owner === current
+          && previous.view === saved.view && previous.dashboardTab === saved.dashboardTab
+          && Math.abs(saved.dashboardTop - previous.measuredTop) < Math.max(100, window.innerHeight / 3);
+        saved.measuredTop = reuse ? previous.measuredTop : saved.dashboardTop;
+        if(!reuse) saved.dashboardAnchor = getDashboardOrderScrollAnchor(current);
+        else if(previous.dashboardAnchor){
+          saved.dashboardAnchor = { ...previous.dashboardAnchor,
+            offset:previous.dashboardAnchor.offset + previous.dashboardTop - saved.dashboardTop };
+        }
+        dashboardAnchorTimer = window.setTimeout(() => {
+          dashboardAnchorTimer = null;
+          if(saved === lastDashboardScrollSnapshot && saved.view === state.currentView
+            && saved.dashboardTab === state.dashboardTab && current === getDashboardScrollOwner()
+            && saved.dashboardTop === getDashboardScrollTop(current)){
+            if(saved.measuredTop !== saved.dashboardTop) saved.dashboardAnchor = getDashboardOrderScrollAnchor(current);
+          }
+        }, 120);
         if(dashboardTouchInteraction && dashboardTouchInteraction !== 'scroll-settling'){
           dashboardTouchScrollObserved = true;
         }
@@ -41951,6 +41978,14 @@ body.mobile-tablet-device .pos-keyboard-btn{
         || ((preserveOrderScrollOnNextRender || isDashboardView() || orderFocusSnapshot
           || (state.currentView === 'ORDER_MAIN' && renderedOrderView === state.currentView
             && renderedOrderUserId === String(state.selectedUserId || ''))) ? captureOrderScrollPosition() : null);
+      // Reuse the pre-render measurement if the owner changes before scroll settles.
+      if(lastDashboardScrollSnapshot && orderScrollSnapshot?.dashboardAnchor
+        && lastDashboardScrollSnapshot.view === orderScrollSnapshot.view
+        && lastDashboardScrollSnapshot.dashboardTab === orderScrollSnapshot.dashboardTab
+        && lastDashboardScrollSnapshot.dashboardTop === orderScrollSnapshot.dashboardTop
+        && lastDashboardScrollSnapshot.owner === getDashboardScrollOwner()){
+        lastDashboardScrollSnapshot.dashboardAnchor = orderScrollSnapshot.dashboardAnchor;
+      }
       const adminUsersScrollSnapshot = captureAdminUsersListScrollPosition();
       const editModalScrollSnapshot = preserveOrderEditModalScrollOnNextRender ? (orderEditModalScrollSnapshot || captureOrderEditModalScrollPosition()) : null;
       preserveOrderScrollOnNextRender = false;
@@ -42684,7 +42719,10 @@ body.mobile-tablet-device .pos-keyboard-btn{
       const order = getOrderById(id);
       if(!order || !['MEASURE_WAITING','PRODUCTION_WAITING','DELIVERY_WAITING','DELIVERING'].includes(getOrderWorkStage(order))
         || getProductionCompletionFeedbackKey(order) !== expectedKey) return false;
-      const buttons = Array.from(app.querySelectorAll('.order-work-complete > button[data-order-id]'))
+      const selector = window.CSS?.escape
+        ? '.order-work-complete > button[data-order-id="' + CSS.escape(id) + '"]'
+        : '.order-work-complete > button[data-order-id]';
+      const buttons = Array.from(app.querySelectorAll(selector))
         .filter(button => String(button.dataset.orderId || '') === id);
       if(buttons.length !== 1) return false;
       const button = buttons[0], label = button.querySelector('.order-complete-label');
@@ -47190,7 +47228,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
       const blocked = completionBlockedClick;
       // Keyboard/assistive activation is a new action, not the click left by a drag.
       if(!btn || !blocked || event.detail === 0) return;
-      if(Date.now() > Number(blocked.until || 0)){
+      if(!blocked.interrupted && Date.now() > Number(blocked.until || 0)){
         completionBlockedClick = null;
         return;
       }
@@ -47198,6 +47236,8 @@ body.mobile-tablet-device .pos-keyboard-btn{
       const sameActionTarget = blocked.action === String(btn.dataset.action || '')
         && blocked.orderId === String(btn.dataset.orderId || '');
       if(!sameButton && !sameActionTarget && !(blocked.retargeted && event.detail !== 0)) return;
+      // Consume the orphan click itself. A legacy mouse with no source metadata
+      // must not be locked out of subsequent activations.
       completionBlockedClick = null;
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -47228,9 +47268,10 @@ body.mobile-tablet-device .pos-keyboard-btn{
       };
     }
 
+    // Skip repeat hit tests once dragging is established. Always verify the release target.
     function moveCompletionPointerGesture(event){
       const gesture = completionScrollGesture;
-      if(!gesture || gesture.pointerId !== event.pointerId) return;
+      if(!gesture || gesture.moved || gesture.pointerId !== event.pointerId) return;
       gesture.moved = completionGestureMoved(gesture, event.clientX, event.clientY);
     }
 
@@ -47288,7 +47329,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
 
     function moveCompletionTouchGesture(event){
       const gesture = completionScrollGesture;
-      if(!gesture || gesture.touchIdentifier == null) return;
+      if(!gesture || gesture.moved || gesture.touchIdentifier == null) return;
       const touch = getTrackedCompletionTouch(event, gesture.touchIdentifier);
       if(!touch) return;
       gesture.moved = completionGestureMoved(gesture, touch.clientX, touch.clientY);
@@ -47329,8 +47370,34 @@ body.mobile-tablet-device .pos-keyboard-btn{
       document.addEventListener('touchmove', moveCompletionTouchGesture, true);
       document.addEventListener('touchend', endCompletionTouchGesture, true);
       document.addEventListener('touchcancel', cancelCompletionTouchGesture, true);
+      document.addEventListener('mousedown', event => {
+        if(!completionBlockedClick?.interrupted || event.button !== 0 || !getCompletionScrollGuardButton(event.target)) return;
+        // Legacy hybrid devices can have a real mouse but no Pointer Events.
+        if(event.sourceCapabilities?.firesTouchEvents === false){
+          completionBlockedClick = null;
+        }
+      }, true);
     }
     document.addEventListener('click', handleCompletionGuardClick, true);
+    function releaseInterruptedDashboardGesture(){
+      if(completionScrollGesture){
+        // A delayed compatibility click after page restore has no verified release target.
+        // A fresh pointer/touch start clears this marker. Keyboard clicks remain independent.
+        completionBlockedClick = { interrupted:true, retargeted:true };
+        completionScrollGesture = null;
+      }
+      dashboardTouchInteraction = null;
+      dashboardTouchScrollObserved = false;
+      if(dashboardTouchRenderDeferred && !document.hidden) scheduleDashboardTouchRenderFlush();
+    }
+    document.addEventListener('visibilitychange', () => {
+      if(document.hidden) releaseInterruptedDashboardGesture();
+      else if(dashboardTouchRenderDeferred && !dashboardTouchInteraction) scheduleDashboardTouchRenderFlush();
+    });
+    window.addEventListener('pagehide', releaseInterruptedDashboardGesture);
+    window.addEventListener('pageshow', () => {
+      if(dashboardTouchRenderDeferred && !dashboardTouchInteraction) scheduleDashboardTouchRenderFlush();
+    });
 
 
     function getOrderUserSearchButton(event){
@@ -54274,7 +54341,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
   let connectionRecoveryAfterTask = false;
   let connectionRecoveryTransitionPending = false;
   let connectionRecoveryReceiptPending = false;
-  let connectionRecoveryEpochs = 0;
+  let quietRecoveryAttempts = 0, lastQuietRecoveryAt = -Infinity;
   let connectionRecoverySignalAt = -Infinity;
   let connectionAuthRefreshGeneration = -1;
   let connectionRecoveryReason = '';
@@ -54304,7 +54371,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
   }
 
   function isTransientConnectionError(error){
-    return /^(auth\/network-request-failed|auth\/session-changed|unavailable|firestore\/unavailable|deadline-exceeded|auth\/timeout|runtime-policy-unconfirmed)$/.test(String(error && error.code || ''));
+    return /^(auth\/network-request-failed|auth\/session-changed|unavailable|firestore\/unavailable|deadline-exceeded|aborted|internal|auth\/timeout|runtime-policy-unconfirmed)$/.test(String(error && error.code || ''));
   }
 
   function isOriginalOrderSaveUnknown(){
@@ -54321,7 +54388,8 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
     if(isConnectionStopped() || (typeof navigator !== 'undefined' && navigator.onLine === false) || document.hidden) return Promise.resolve(false);
     const scope = window.HaetsalRealtimeScope;
     const health = scope && scope.getRecoveryState ? scope.getRecoveryState() : null;
-    if(transition && ['online','foreground','authenticated-scopes','server-scope-snapshot'].includes(reason) && (reason !== 'server-scope-snapshot' || (health && health.exhausted)) && scope && scope.recoverySignal) scope.recoverySignal();
+    if(transition && (reason === 'online' || reason === 'foreground')) quietRecoveryAttempts = 0;
+    if(transition && ['online','foreground','authenticated-scopes','server-scope-snapshot'].includes(reason) && (reason !== 'server-scope-snapshot' || (health && health.exhausted)) && scope && scope.recoverySignal) scope.recoverySignal(reason === 'online' || reason === 'foreground');
     if(connectionTimer && reason === 'late-policy' && connectionError === 'connection/wait-timeout'){
       clearTimeout(connectionTimer);
       connectionTimer = null;
@@ -54336,8 +54404,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
     if(connectionState === 'blocked' || (connectionState === 'failed' && !isTransientConnectionError({ code:connectionError })
       && !['connection/wait-timeout','unauthenticated','firestore/unauthenticated','live-order-guard-unverified'].includes(connectionError)
       && !(recoveredList && ['live-order-list-partial','live-order-list-unconfirmed','live-order-unconfirmed'].includes(connectionError)))) return Promise.resolve(false);
-    if(transition && !connectionTask && connectionAttempt >= 6 && connectionRecoveryEpochs < 2 && Date.now() - connectionRecoverySignalAt >= 30000){
-      connectionRecoveryEpochs += 1;
+    if(transition && !connectionTask && connectionAttempt >= 6 && Date.now() - connectionRecoverySignalAt >= 30000){
       connectionRecoverySignalAt = Date.now();
       connectionAttempt = 5;
     }
@@ -54391,8 +54458,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
     if(connectionText.textContent !== message) connectionText.textContent = message;
     reconnectButton.disabled = busy || stopped || offline;
     reconnectButton.hidden = reconnectButton.disabled || !message || !!connectionTimer
-      || (quotaBlocked && !canProbe)
-      || (!quotaBlocked && !failed && !unknown && liveError === 'live-order-unconfirmed' && connectionFailures.size === 1);
+      || (quotaBlocked && !canProbe);
     reconnectButton.style.cssText = 'pointer-events:auto;margin-left:6px;min-height:36px;padding:6px 10px;font-size:13px;' + (reconnectButton.hidden ? 'display:none' : '');
   }
 
@@ -54452,7 +54518,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
     const quotaGuard = window.HaetsalFirestoreQuotaGuard;
     const quotaRecovery = !!(quotaGuard && quotaGuard.isBlocked());
     if(quotaRecovery && !(quotaGuard.canAttemptRecoveryProbe && quotaGuard.canAttemptRecoveryProbe())) return Promise.resolve(false);
-    if(manual){ connectionAttempt = 0; if(connectionTimer) clearTimeout(connectionTimer); connectionTimer = null; }
+    if(manual){ quietRecoveryAttempts = 0; connectionAttempt = 0; if(connectionTimer) clearTimeout(connectionTimer); connectionTimer = null; }
     if(connectionState === 'ready' && !manual && !automatic){
       return Promise.resolve(true);
     }
@@ -54562,7 +54628,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       window.OrderModule?.resumeOrderRecovery?.();
       resumeCancelledFollowupsAfterVerification();
       const health = window.HaetsalRealtimeScope && window.HaetsalRealtimeScope.getRecoveryState ? window.HaetsalRealtimeScope.getRecoveryState() : null;
-      if(health && health.healthy && !health.unauthenticated && !isOriginalOrderSaveUnknown()){ connectionAttempt = 0; connectionRecoveryEpochs = 0; connectionAuthRefreshGeneration = -1; }
+      if(health && health.healthy && !health.unauthenticated && !isOriginalOrderSaveUnknown()){ connectionAttempt = 0; connectionAuthRefreshGeneration = -1; }
       return true;
     })();
     connectionTask = Promise.race([work, deadline]).catch(error => {
@@ -54573,13 +54639,13 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       if(!limited && connectionError !== 'connection/wait-timeout' && !['snapshot','save'].includes(run.stage)
         && !(run.stage === 'policy' && isTransientConnectionError(error) && connectionAttempt < 6)
         && !['saving','unknown'].includes(window.HaetsalCloudStore.getSyncStatus('order').phase)) window.HaetsalCloudStore.markAllConnectionErrors('클라우드 연결 실패 (' + connectionError + ')');
-      const retryPolicy = run.stage === 'policy' && run.error === 'connection/wait-timeout';
+      const retryPolicy = ['policy','snapshot'].includes(run.stage) && run.error === 'connection/wait-timeout';
       if((isTransientConnectionError(error) || retryPolicy) && connectionAttempt < 6 && !isConnectionStopped()
         && (typeof navigator === 'undefined' || navigator.onLine !== false)){
         const delay = Math.min(30000, 1000 * Math.pow(2, connectionAttempt - 1)) * (0.8 + Math.random() * 0.4);
         connectionTimer = setTimeout(() => {
           connectionTimer = null;
-          if(typeof navigator !== 'undefined' && navigator.onLine === false){ renderConnectionNotice(); return; }
+          if(isConnectionStopped() || document.hidden || (typeof navigator !== 'undefined' && navigator.onLine === false)){ renderConnectionNotice(); return; }
           startConnectionAttempt(false, automatic, receiptSignal);
         }, delay);
       }
@@ -54601,6 +54667,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
   }
 
   window.HaetsalConnection = {
+    checkInterrupted:checkInterruptedConnection,
     reconnect:() => startConnectionAttempt(true),
     getState:() => ({ state:connectionState, attempt:connectionAttempt, error:connectionError, scopes:Array.from(connectionFailures.entries()), run:connectionRun && { id:connectionRun.id, automatic:connectionRun.automatic, limited:connectionRun.limited, reason:connectionRun.reason, error:connectionRun.error || '', stage:connectionRun.stage, elapsedMs:(connectionRun.finishedAt || Date.now()) - connectionRun.startedAt, finished:connectionRun.finished, ordersConfirmed:connectionRun.ordersConfirmed && (!connectionRun.isSnapshotCurrent || connectionRun.isSnapshotCurrent()) } }),
     scopeFailed:(key, code) => { connectionFailures.set(key, code); renderConnectionNotice(); },
@@ -54611,7 +54678,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       const live = scope && scope.getLiveOrderSnapshot ? scope.getLiveOrderSnapshot() : null;
       const serverReady = !(health && health.required) || !!(live && live.ready);
       if(key !== 'live-order-query' || (serverReady && health && health.healthy)) connectionFailures.delete(key);
-      if(connectionState === 'ready' && health && health.healthy && !health.unauthenticated && serverReady && !isOriginalOrderSaveUnknown()){ connectionAuthRefreshGeneration = -1; connectionRecoveryEpochs = 0; connectionAttempt = 0; }
+      if(connectionState === 'ready' && health && health.healthy && !health.unauthenticated && serverReady && !isOriginalOrderSaveUnknown()){ connectionAuthRefreshGeneration = -1; connectionAttempt = 0; }
       renderConnectionNotice();
       if(key === 'live-order-query') requestConnectionRecovery('live-server-snapshot', recovered);
       else if(recovered && (connectionState !== 'ready' || (health && health.exhausted))) requestConnectionRecovery('server-scope-snapshot', true);
@@ -54619,6 +54686,39 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
     scopeReleased:key => { connectionFailures.delete(key); renderConnectionNotice(); }
   };
   reconnectButton.addEventListener('click', () => startConnectionAttempt(true));
+  // Local-only watchdog. Never interpret a quiet, healthy queue as disconnected.
+  // Retry only a failed transport or a listener already marked unconfirmed.
+  function checkInterruptedConnection(){
+    if(document.hidden || isConnectionStopped() || (typeof navigator !== 'undefined' && navigator.onLine === false) || connectionTask
+      || connectionTimer || connectionRecoveryQueued || connectionState === 'blocked') return;
+    const scope = window.HaetsalRealtimeScope;
+    if(connectionState === 'starting') return;
+    const failed = connectionState === 'failed';
+    if(failed){
+      if(connectionRun?.user && (connectionRun.user !== auth.currentUser
+        || connectionRun.authGeneration !== operatorAuthGeneration)) return;
+      if(!isTransientConnectionError({ code:connectionError })
+        && !(connectionError === 'connection/wait-timeout' && connectionRun?.stage !== 'save')) return;
+    }
+    // The first anonymous run may predate the operator. Only the current scopes own their retries.
+    const interrupted = scope?.hasInterruptedTransport?.();
+    if(!interrupted && !failed){ quietRecoveryAttempts = 0; lastQuietRecoveryAt = -Infinity; return; }
+    // Reuse the idle tick. After three recovery windows, back off to at most one per five minutes.
+    const spacing = quietRecoveryAttempts < 3 ? 30000 : Math.min(300000, 60000 * (quietRecoveryAttempts - 1));
+    if(Date.now() - lastQuietRecoveryAt < spacing) return;
+    lastQuietRecoveryAt = Date.now();
+    quietRecoveryAttempts += 1;
+    if(interrupted) scope.recoverySignal(true);
+    if(isConnectionStopped()) return;
+    const health = scope?.getRecoveryState();
+    if(failed || (health?.confirmationDue && !health.unauthenticated)){
+      requestConnectionRecovery('stalled-live-scope', true);
+    }
+  }
+  window.addEventListener('pageshow', event => {
+    if(event.persisted){ quietRecoveryAttempts = 0; checkInterruptedConnection(); }
+  });
+  window.addEventListener('focus', checkInterruptedConnection);
   let connectionWasOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
   let connectionWasHidden = !!document.hidden;
   window.addEventListener('offline', () => {
@@ -66118,13 +66218,13 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       scheduleScopedRealtimeSubscriptionRetry(entry.key, entry.label, { code:'unavailable' }, entry);
     }
 
-    function resumeExhaustedScopedRealtimeSubscriptions(){
+    function resumeExhaustedScopedRealtimeSubscriptions(transportWake=false){
       if(!isScopedRealtimeRecoveryAllowed()) return false;
       scopedRealtimeRetryStates.forEach(retry => {
-        if(retry.terminal || !retry.exhausted || Number(retry.recoveryEpochs || 0) >= 2
+        if(retry.terminal || !retry.exhausted || (!transportWake && Number(retry.recoveryEpochs || 0) >= 2)
           || (retry.recoverySignalAt != null && Date.now() - retry.recoverySignalAt < 30000)) return;
-        retry.recoveryEpochs = Number(retry.recoveryEpochs || 0) + 1;
         retry.recoverySignalAt = Date.now();
+        retry.recoveryEpochs = Math.min(2, Number(retry.recoveryEpochs || 0) + 1);
         retry.attempt = SCOPED_REALTIME_RETRY_MAX_ATTEMPTS - 1;
         retry.exhausted = false;
         retry.ready = true;
@@ -66463,7 +66563,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
           scopedRealtimeRetryStates.set(key, { ...retryState, attempt:0, exhausted:false, recoveryEpochs:0, recoverySignalAt:null });
           return;
         }
-        if(scopedRealtimeSubscriptions.has(key) || (retryState.terminal && !(manual === true && /^(unauthenticated|firestore\/unauthenticated)$/.test(retryState.lastErrorCode))) || (retryState.exhausted && manual !== true)) return;
+        if((retryState.timer && !manual) || scopedRealtimeSubscriptions.has(key) || (retryState.terminal && !(manual === true && /^(unauthenticated|firestore\/unauthenticated)$/.test(retryState.lastErrorCode))) || (retryState.exhausted && manual !== true)) return;
         if(retryState.timer) clearTimeout(retryState.timer);
         scopedRealtimeRetryStates.set(key, {
           ...retryState,
@@ -66546,6 +66646,15 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       },
       authRecovered:resumeAuthenticatedScopedRealtimeSubscriptions,
       recoverySignal:resumeExhaustedScopedRealtimeSubscriptions,
+      hasInterruptedTransport:() => {
+        for(const retry of scopedRealtimeRetryStates.values()){
+          if(!retry.terminal && !retry.timer && (retry.waiting || retry.exhausted)
+            && (retry.authGeneration == null || retry.authGeneration === operatorAuthGeneration)) return true;
+        }
+        const live = scopedRealtimeSubscriptions.get('live-order-query');
+        return !!(live && live.authGeneration === operatorAuthGeneration && (live.transportUnconfirmed || (live.recoveryChecked
+          && ['starting','cached'].includes(live.status))));
+      },
       getRecoveryState:() => {
         const required = getRealtimeScopeState().operatorDashboard;
         const entry = scopedRealtimeSubscriptions.get('live-order-query');
