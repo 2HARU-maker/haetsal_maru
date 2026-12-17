@@ -12195,8 +12195,8 @@ window.HaetsalFullscreen = (function(){
 </script>
 <script>
 window.HaetsalRuntimeGuard = (function(){
-  const APP_BUILD_NUMBER = 202612180055;
-  const APP_BUILD_LABEL = '20261218_0055';
+  const APP_BUILD_NUMBER = 202612180120;
+  const APP_BUILD_LABEL = '20261218_0120';
   const WRITE_SCHEMA_VERSION = 5;
   const IDLE_LIMIT_MS = 3 * 60 * 60 * 1000;
   const realtimeUnsubscribers = new Set();
@@ -55928,7 +55928,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
   }
 
   function isTransientConnectionError(error){
-    return /^(auth\/network-request-failed|auth\/session-changed|unavailable|firestore\/unavailable|deadline-exceeded|aborted|internal|auth\/timeout|runtime-policy-unconfirmed)$/.test(String(error && error.code || ''));
+    return /^(auth\/network-request-failed|auth\/session-changed|(firestore\/)?(unavailable|deadline-exceeded|aborted|internal)|auth\/timeout|runtime-policy-unconfirmed)$/.test(String(error && error.code || ''));
   }
 
   function isOriginalOrderSaveUnknown(){
@@ -66303,7 +66303,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
               if(window.HaetsalCloudStore && window.HaetsalCloudStore.applyRemote){
                 window.HaetsalCloudStore.applyRemote(key, { ...orderData, orders:verifiedOrders }, snapshot.metadata);
               }
-              syncOrderGuardVerifications(true);
+              if(getRealtimeScopeState().operatorDashboard) syncOrderGuardVerifications(true);
             });
             return;
           }
@@ -66312,7 +66312,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       }, error => {
         if(scopeInstance && scopeInstance.released) return;
         const quotaBlocked = markFirestoreQuotaExceeded(error, 'cloud-doc-' + key);
-        console.error(`Firestore ${key} 불러오기 실패:`, error);
+        console.error(`Firestore ${key} 불러오기 실패:`, realtimeLogCode(error));
         if(window.HaetsalCloudStore && window.HaetsalCloudStore.markSyncError){
           window.HaetsalCloudStore.markSyncError(key, '동기화 실패');
         }
@@ -66415,7 +66415,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       }, error => {
         if(scopeInstance && scopeInstance.released) return;
         const quotaBlocked = markFirestoreQuotaExceeded(error, 'emergency-compact-archive-listener');
-        console.error('Firestore 긴급 compact 보존 기록 불러오기 실패:', error);
+        console.error('Firestore 긴급 compact 보존 기록 불러오기 실패:', realtimeLogCode(error));
         if(quotaBlocked){
           stopAllScopedRealtimeSubscriptions();
           return;
@@ -67149,6 +67149,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
         if(isClosed && window.HaetsalOrderLiveQueue && typeof window.HaetsalOrderLiveQueue.receiveLiveOrderDocs === 'function'){
           rememberLiveOrderDocumentWriteSignature(data);
           const verifiedOrders = await filterIncomingOrdersByCloudGuards([data]);
+          if(typeof isCurrentQuery === 'function' && !isCurrentQuery()) return false;
           if(verifiedOrders.length){
             window.HaetsalOrderLiveQueue.receiveLiveOrderDocs(verifiedOrders, '완료 주문 개별 상태 확인', {
               statisticsScope,
@@ -67167,7 +67168,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
         return true;
       }catch(error){
         markFirestoreQuotaExceeded(error, 'live-order-removed-check-' + id);
-        console.error('Firestore 완료 주문 개별 상태 확인 실패:', error);
+        console.error('Firestore 완료 주문 개별 상태 확인 실패:', realtimeLogCode(error));
         return false;
       }
     }
@@ -67348,7 +67349,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
               if(!isClosedLiveOrderPayload(payload.data)){
                 if(!compatibilityMode || belongsToCurrentDate){
                   resolveAmbiguousRemovedLiveOrderDocument(change.doc.id, orderId, businessDate, () =>
-                    !stopped && currentQueryGeneration === queryGeneration
+                    restoreProof.isCurrent()
                     && latestOrderLifecycles.get(orderId) && latestOrderLifecycles.get(orderId).sequence === currentSnapshotSequence
                     && window.HaetsalOrderLiveQueue && typeof window.HaetsalOrderLiveQueue.canApplyLifecycleResult === 'function'
                     && window.HaetsalOrderLiveQueue.canApplyLifecycleResult(payload.data)
@@ -67516,7 +67517,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
           snapshotSequence += 1;
           appliedLiveOrderSignatures.clear();
           const quotaBlocked = markFirestoreQuotaExceeded(error, 'live-order-listener');
-          console.error('Firestore 오늘 주문별 실시간 저장소 불러오기 실패:', error);
+          console.error('Firestore 오늘 주문별 실시간 저장소 불러오기 실패:', realtimeLogCode(error));
           if(window.OrderModule && typeof window.OrderModule.setCurrentDayLiveOrderAuthority === 'function'){
             window.OrderModule.setCurrentDayLiveOrderAuthority(businessDate, [], false, { retainConfirmed:true, status:'error' });
           }
@@ -67682,7 +67683,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       }, error => {
         if(scopeInstance && scopeInstance.released) return;
         const quotaBlocked = markFirestoreQuotaExceeded(error, 'user-live-order-listener-' + targetOrderId);
-        console.error('Firestore 사용자 주문별 실시간 저장소 불러오기 실패:', error);
+        console.error('Firestore 사용자 주문별 실시간 저장소 불러오기 실패:', realtimeLogCode(error));
         if(quotaBlocked){
           stopAllScopedRealtimeSubscriptions();
           return;
@@ -67709,7 +67710,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       }, error => {
         if(scopeInstance && scopeInstance.released) return;
         const quotaBlocked = markFirestoreQuotaExceeded(error, 'delivery-record-listener-' + targetOrderId);
-        console.error('Firestore 배달 기록 불러오기 실패:', error);
+        console.error('Firestore 배달 기록 불러오기 실패:', realtimeLogCode(error));
         if(quotaBlocked){
           stopAllScopedRealtimeSubscriptions();
           return;
@@ -67752,6 +67753,12 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       const retryState = scopedRealtimeRetryStates.get(key);
       if(retryState && retryState.timer) clearTimeout(retryState.timer);
       return scopedRealtimeRetryStates.delete(key);
+    }
+
+    function realtimeLogCode(error){
+      const code = String(error?.code || '').replace(/^firestore\//, '');
+      return /^(aborted|cancelled|deadline-exceeded|failed-precondition|internal|invalid-argument|not-found|permission-denied|resource-exhausted|unauthenticated|unavailable)$/.test(code)
+        ? code : 'listener-error';
     }
 
     function getScopedRealtimeRetryErrorCode(error){
@@ -67827,7 +67834,22 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
         retry.exhausted = false;
         retry.ready = true;
       });
-      return runScopedRealtimeHealthCheck();
+      const synced = runScopedRealtimeHealthCheck();
+      // A cache deadline and the only subsequent server proof can both pass while hidden.
+      // Reconcile wanted scopes first. Silence alone is never grounds for a restart.
+      if(transportWake && !document.hidden && isScopedRealtimeRecoveryAllowed()){
+        let lastProof = 0;
+        for(const entry of scopedRealtimeSubscriptions.values()){
+          if(entry.authGeneration === operatorAuthGeneration && entry.status === 'healthy'){
+            lastProof = Math.max(lastProof, entry.lastHealthyAt || 0);
+          }
+        }
+        for(const entry of scopedRealtimeSubscriptions.values()){
+          if(entry.authGeneration === operatorAuthGeneration && entry.status === 'cached'
+            && entry.recoveryChecked && lastProof > entry.statusSince) restartCachedScope(entry);
+        }
+      }
+      return synced;
     }
 
     function resumeAuthenticatedScopedRealtimeSubscriptions(user, generation, tokenGeneration){
@@ -67922,7 +67944,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       const previousAttempt = Math.max(0, Number(previous && previous.attempt) || 0);
       const generation = Math.max(0, Number(previous && previous.generation) || 0) + 1;
       const lastErrorCode = getScopedRealtimeRetryErrorCode(error);
-      const retryable = /^(unavailable|firestore\/unavailable|deadline-exceeded|aborted|internal)$/.test(lastErrorCode);
+      const retryable = /^(firestore\/)?(unavailable|deadline-exceeded|aborted|internal)$/.test(lastErrorCode);
       if(!retryable){
         scopedRealtimeRetryStates.set(normalizedKey, { ...previous, key:normalizedKey, label, attempt:previousAttempt, generation, timer:null, ready:false, waiting:false, exhausted:false, terminal:true, lastErrorCode, authGeneration:owner ? owner.authGeneration : operatorAuthGeneration, tokenGeneration:owner ? owner.tokenGeneration : operatorTokenGeneration });
         return false;
@@ -68070,7 +68092,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       }catch(error){
         entry.preserveRetry = true;
         managedUnsubscribe();
-        console.error(`Firestore ${label} 구독 시작 실패:`, error);
+        console.error('Firestore 구독 시작 실패:', realtimeLogCode(error));
         scheduleScopedRealtimeSubscriptionRetry(key, label, error, entry);
         return false;
       }
