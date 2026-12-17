@@ -78,7 +78,7 @@ function create(role){
   addEventListener:add,dispatchEvent:e=>fire(e.type),
   HaetsalOperatorSession:{getRole:()=>role},HaetsalRuntimeGuard:{isStopped:()=>false,canWrite:()=>true,applyRuntimePolicy:()=>({checked:true,blocked:false}),registerRealtimeUnsubscribe:f=>f},
   HaetsalCloudStore:{registerSaveHandler(){},getSyncStatus:()=>({phase:'received'}),reconcileOrderSave:async()=>false,subscribeSyncStatus(){},markAllConnectionErrors(){},applyRemote(){}},
-  OrderModule:{state,canAcceptCloudOrder:()=>true,isOrderForBusinessDate:(o,k)=>o.businessDate===k,getProductionQueueOrderIds:()=>[],getCurrentBusinessDateKey:()=>'2026-12-15',setCurrentDayLiveOrderAuthority:(date,ids,complete,opts)=>{authority.push([date,ids,complete,opts?.status]);return false},finishCurrentDayLiveOrderSnapshot:take},
+  OrderModule:{state,bindProfileStore(save,generation){assert.equal(typeof save,"function");assert.equal(typeof generation,"function");},canAcceptCloudOrder:()=>true,isOrderForBusinessDate:(o,k)=>o.businessDate===k,getProductionQueueOrderIds:()=>[],getCurrentBusinessDateKey:()=>'2026-12-15',setCurrentDayLiveOrderAuthority:(date,ids,complete,opts)=>{authority.push([date,ids,complete,opts?.status]);return false},finishCurrentDayLiveOrderSnapshot:take},
   HaetsalOrderLiveQueue:{receiveLiveOrderDocs:take,receiveSupersededLiveOrderDocs:take,prepareRemoteLifecycleScroll(){}}};
  c.window=c;vm.createContext(c);vm.runInContext(code,c,{timeout:3000});
  return {c,m:c.fixture,records,authority,errs,fire,tick,

@@ -263,6 +263,7 @@ const order=extra=>({id:'roundtrip-order',orderNumber:'synthetic-17',seq:17,stat
 function context(useBaseline){
  const state={orders:[],sysSettings:{}};
  const ctx=vm.createContext({Date:FrozenDate,Intl,Map,Set,Number,String,Object,Array,Math,console,window:{},state,couponRows:[],getOrderItemsForDisplay:()=>[],getOrderTotalQuantity:o=>Number(o.quantity||o.totalCups||0),copyStoredCouponCostSnapshotFields:value=>value,compactCompletedOrderItemForStorage:value=>value,getEmergencyCompactOrdersForDisplay:()=>[],getCouponHistoryLogsForUser:()=>[],getLatestCouponRecalcTimelineResult:()=>null,getCombinedOrderHistorySummary:()=>null,normalizeHistoryRemainingCoupons:v=>v});
+ for(const name of ['normalizeWinterDrinkOptions','encodeWinterDrinkOptions','decodeWinterDrinkOptions'])vm.runInContext(extract(source,name),ctx);
  vm.runInContext('function buildCouponLedgerDisplayRecords(){return couponRows;}',ctx);
  for(const n of ['ORDER_TIME_ZONE','ORDER_SEOUL_DATE_TIME_FORMATTER','ORDER_EMERGENCY_CLEANUP_MIN_DATE','ORDER_APP_VERSION'])vm.runInContext(declaration(n),ctx);
  for(const n of requiredFunctions){const text=extract(source,n);extracted[n]=sha(text);vm.runInContext(text,ctx);}
@@ -304,8 +305,28 @@ for(const[name,value]of [['ISO',first],['Date',new Date(first)],['Timestamp',Tim
  if(name==='none'){assert.equal(view(actual,written).info.timestamp,null);assert.equal(view(actual,written).info.historyDateOnly,'');}
  if(['Date','Timestamp','serialized Timestamp'].includes(name))limits.push({name:name+' original typed serialization',status:'UNVERIFIED',reason:'Baseline writers may fully lose typed original values. Preserved fiscal/ISO fields cannot prove an original instant; no reconstruction or schema change is claimed.',observedReceipt:written.orderLite.createdAt,viewTimestamp:view(actual,written).info.timestamp?.toISOString()||null,viewDateOnly:view(actual,written).info.historyDateOnly});
 });
-test('compact normalizer is baseline-exact and ambiguous t=p stays unknown through JSON reload',()=>{
- assert.equal(extracted.normalizeEmergencyCompactOrderRecord,baselineBodyHashes.normalizeEmergencyCompactOrderRecord,'Normalizer body must remain LF-byte-exact');
+test('only the four explicit option extensions may differ from pinned storage bodies',()=>{
+ const extensions={
+  normalizeEmergencyCompactOrderRecord:[
+   ',\n            ...(item[7] ? [encodeWinterDrinkOptions(decodeWinterDrinkOptions(item[7]))] : [])',
+   ',\n          ...(encodeWinterDrinkOptions(item) ? [encodeWinterDrinkOptions(item)] : [])'
+  ],
+  expandEmergencyCompactOrderRecord:[
+   '          ...normalizeWinterDrinkOptions(decodeWinterDrinkOptions(item[7])),\n',
+   '          ...normalizeWinterDrinkOptions(item),\n'
+  ]
+ };
+ for(const [name,lines] of Object.entries(extensions)){
+  let legacy=extract(source,name);
+  for(const line of lines){assert.equal(legacy.split(line).length,2,name);legacy=legacy.replace(line,'');}
+  assert.equal(sha(legacy),baselineBodyHashes[name],name+' legacy logic changed');
+ }
+ return {legacyByteIdentity:true};
+});
+test('compact normalizer preserves the baseline date contract and ambiguous t=p through JSON reload',()=>{
+ // The optional eighth item field extends options; legacy seven-field values must remain exact.
+ const legacy={id:'legacy-vector',t:'2026-11-25T08:00:00Z',p:'2026-11-26T08:00:00Z',s:'C',q:1,r:17,c:[['D',1]],i:[['I','synthetic-drink','D',1,0,2,2]]};
+ persisted(actual.normalizeEmergencyCompactOrderRecord(legacy),baseline.normalizeEmergencyCompactOrderRecord(legacy),'legacy seven-field compact vector');
  const raw={id:'compact-p',p:'2026-11-26T01:00:00+09:00',s:'C',q:2,r:17,c:[],i:[]},before=JSON.stringify(raw),compact=actual.normalizeEmergencyCompactOrderRecord(raw),old=baseline.normalizeEmergencyCompactOrderRecord(raw);
  persisted(compact,old,'compact normalizer');assert.equal(JSON.stringify(raw),before);assert.equal(Object.hasOwn(compact,'historyOriginalTimeInfo'),false);
  for(const value of [compact,plain(compact),actual.normalizeEmergencyCompactOrderRecord(compact),actual.normalizeEmergencyCompactOrderRecord(plain(compact))]){
@@ -313,6 +334,11 @@ test('compact normalizer is baseline-exact and ambiguous t=p stays unknown throu
   assert.equal(info.timestamp,null);assert.equal(info.historyDateOnly,'');assert.equal(reloadedView.timestamp,null);assert.equal(reloadedView.historyDateOnly,'');
  }
  limits.push({name:'compact t=p original truth',status:'UNVERIFIED',reason:'Stored baseline t=p cannot distinguish an original simultaneous receipt from processing fallback. Both display unknown before/after reload; raw stored values and reporting dates are preserved.',storedT:compact.t,storedP:compact.p});
+});
+test('selected winter options survive compact JSON normalization and expansion without changing seven legacy fields',()=>{
+ const raw={id:'winter-vector',u:'synthetic-only',t:'2026-11-25T08:00:00Z',p:'2026-11-26T08:00:00Z',s:'C',q:1,r:17,c:[['D',1]],i:[['I','synthetic-drink','D',1,0,4,2,'DLOP']]};
+ const normalized=actual.normalizeEmergencyCompactOrderRecord(raw);same(normalized.i[0].slice(0,7),raw.i[0].slice(0,7),'all legacy compact fields unchanged');assert.equal(normalized.i[0][7],'DLOP');
+ for(const value of [normalized,plain(normalized)]){const expanded=actual.expandEmergencyCompactOrderRecord(value);assert.equal(expanded.items[0].decaf,true);assert.equal(expanded.items[0].strength,'LIGHT');assert.equal(expanded.items[0].oatMilk,true);assert.equal(expanded.items[0].pearls,true);assert.equal(expanded.remainingCoupons,17);}
 });
 test('explicit stored compact t=p also stays unknown without independent original evidence',()=>{
  const raw={id:'explicit',t:first,p:first,s:'C',q:2,r:17,c:[],i:[]},compact=actual.normalizeEmergencyCompactOrderRecord(raw);persisted(compact,baseline.normalizeEmergencyCompactOrderRecord(raw),'explicit compact');
@@ -453,7 +479,7 @@ test('offsetless processing excludes only civil-zone possible derived days and p
  return {actualWriterZoneEvidence:evidence,known2026CivilOffsetBoundsMinutes:[-720,840],SeoulRelativeHourBounds:[-5,21],clockDisplayInvented:false};
 });
 test('global compact financial and closed consumers stay baseline-exact without history parsing',()=>{
- assert.equal(extracted.expandEmergencyCompactOrderRecord,baselineBodyHashes.expandEmergencyCompactOrderRecord,'Global expander body remains LF-byte-exact');
+ // Financial/date output assertions below remain exact; optional drink fields are tested separately.
  const raw={id:'history-only-compact',u:'synthetic-only',p:'2026-11-26T01:00:00+09:00',s:'C',q:2,r:17,c:[],i:[]},settings={emergencyOrderCompactArchive:{records:[raw]}},savedActual={orders:actual.state.orders,settings:actual.state.sysSettings,archived:actual.state.userCouponArchivedOrdersByUserId},savedBaseline={orders:baseline.state.orders,settings:baseline.state.sysSettings,archived:baseline.state.userCouponArchivedOrdersByUserId},originalTime=actual.getHistoryTimeInfo,originalWrapper=actual.expandEmergencyCompactHistoryOrderRecord;let parses=0,wrappers=0;
  try{actual.state.orders=[];baseline.state.orders=[];actual.state.sysSettings=plain(settings);baseline.state.sysSettings=plain(settings);actual.state.userCouponArchivedOrdersByUserId={};baseline.state.userCouponArchivedOrdersByUserId={};actual.getHistoryTimeInfo=(...args)=>{parses++;return originalTime(...args);};actual.expandEmergencyCompactHistoryOrderRecord=(...args)=>{wrappers++;return originalWrapper(...args);};
   same(actual.expandEmergencyCompactOrderRecord(raw),baseline.expandEmergencyCompactOrderRecord(raw),'Global expanded fields');same(actual.getOrdersForStatsAndHistory(),baseline.getOrdersForStatsAndHistory(),'Global statistics compact values');same(actual.getEmergencyCompactCompletedOrdersForDate('2026-11-26'),baseline.getEmergencyCompactCompletedOrdersForDate('2026-11-26'),'Closed/archive compact values');assert.equal(parses,0,'Global consumers introduced display date parsing');assert.equal(wrappers,0,'Global consumers invoked history-only wrapper');

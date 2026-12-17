@@ -46,7 +46,7 @@ async function confirmedSnapshot(){
    groupAdjacentOrderDisplayItems:items=>items,orderTempLabel:()=> '아이스',orderCupLabel:()=> '일회용컵',
    getOrderItemCupSummary:()=> '일회용컵',getWorkShotTotalLabel:()=> ''
  });
- for(const name of ['getOrderTotalQuantityFromItems','getOrderTotalQuantity','getOrderItemsForDisplay','getMenuNameForWorkDisplay','renderOrderItemLines','renderPendingOrderCard']) vm.runInContext(helpers.fn(name),c);
+ for(const name of ['normalizeOrderMenuSearchText','winterMenuDisplayName','normalizeWinterDrinkOptions','getWinterDrinkOptionLabels','getOrderTotalQuantityFromItems','getOrderTotalQuantity','getOrderItemsForDisplay','getMenuNameForWorkDisplay','renderOrderItemLines','renderPendingOrderCard']) vm.runInContext(helpers.fn(name),c);
  const html=c.renderPendingOrderCard(ready);
  assert.match(html,/order-work-left-seq">#27<\/div>/);
  assert.match(html,/class="line-qty">2잔<\/span> 아이스 아메리카노/);
