@@ -11797,8 +11797,8 @@ window.HaetsalFullscreen = (function(){
 </script>
 <script>
 window.HaetsalRuntimeGuard = (function(){
-  const APP_BUILD_NUMBER = 202612171930;
-  const APP_BUILD_LABEL = '20261217_1930';
+  const APP_BUILD_NUMBER = 202612172000;
+  const APP_BUILD_LABEL = '20261217_2000';
   const WRITE_SCHEMA_VERSION = 5;
   const IDLE_LIMIT_MS = 3 * 60 * 60 * 1000;
   const realtimeUnsubscribers = new Set();
@@ -24785,12 +24785,16 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
           return today.getTime() > due.getTime();
         });
         const today = todayYmd();
+        // Skip distant dates before invoking Intl. Keep Seoul's calendar as the final authority.
+        const reference = Date.parse(today + 'T00:00:00Z');
+        const onToday = value => {
+          if(!value) return false;
+          const date = toOrderDate(value);
+          if(!date || Math.abs(date.getTime() - reference) > 172800000) return false;
+          return getDateString(date) === today;
+        };
         const todayActivities = history
-          .filter(item => {
-            const rentedDay = item && item.rentalDate ? getDateString(item.rentalDate) : '';
-            const returnedDay = item && item.returnedAt ? getDateString(item.returnedAt) : '';
-            return rentedDay === today || returnedDay === today;
-          })
+          .filter(item => item && (onToday(item.rentalDate) || onToday(item.returnedAt)))
           .sort((a,b) => new Date((b && (b.returnedAt || b.rentalDate)) || 0) - new Date((a && (a.returnedAt || a.rentalDate)) || 0))
           .slice(0, 8);
         return {
@@ -24822,8 +24826,7 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
       return '텀블러';
     }
 
-    function renderIntegratedTumblerSection(){
-      const snap = getTumblerDashboardSnapshot();
+    function renderIntegratedTumblerSection(snap = getTumblerDashboardSnapshot()){
       return `
         <div class="main-card integrated-tumbler-card">
           <div class="section-head">
@@ -44743,12 +44746,8 @@ body.mobile-tablet-device .pos-keyboard-btn{
         acc[order.deliveryType] = (acc[order.deliveryType] || 0) + 1;
         return acc;
       }, { PICKUP:0, DELIVERY:0 });
-      const searchedUsers = getAdminUsersForDisplay();
       const tumblerSnap = getTumblerDashboardSnapshot();
-      const registrationPendingCount = getRegistrationRequestsByStatus('PENDING').length;
-      const registrationApprovedCount = getRegistrationRequestsByStatus('APPROVED').length;
-      const registrationRejectedCount = getRegistrationRequestsByStatus('REJECTED').length;
-      const summaryData = {
+      const summaryData = state.dashboardTab === 'SUMMARY' ? {
         receiptStatistics:todayStatistics,
         periodStatistics:statsSnapshot,
         orderStats: {
@@ -44766,11 +44765,11 @@ body.mobile-tablet-device .pos-keyboard-btn{
           availableTotal: tumblerSnap.availableTotal
         },
         requestStats: {
-          pending: registrationPendingCount,
-          approved: registrationApprovedCount,
-          rejected: registrationRejectedCount
+          pending: getRegistrationRequestsByStatus('PENDING').length,
+          approved: getRegistrationRequestsByStatus('APPROVED').length,
+          rejected: getRegistrationRequestsByStatus('REJECTED').length
         }
-      };
+      } : null;
 
       return `
         <div class="page-dashboard ${state.dashboardTab === 'ORDERS' ? 'dashboard-orders-tab-active' : ''}">
@@ -44899,7 +44898,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
 
                   ${renderCompletedOrderRecoverySection()}
 
-                  ${renderIntegratedTumblerSection()}
+                  ${renderIntegratedTumblerSection(tumblerSnap)}
                 </div>
               </div>
             ` : ''}
@@ -50537,10 +50536,12 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
     }
   }
 
-  function saveData(){
+  function saveData(options){
     try{
       if(window.HaetsalSharedStore && window.HaetsalSharedStore.syncTumblerData){
-        tState.data = window.HaetsalSharedStore.syncTumblerData(tState.data);
+        // Expiry releases only reserved/returned stock. Do not republish users from a maintenance snapshot.
+        const inventoryOnly = options && options.inventoryOnly === true;
+        tState.data = window.HaetsalSharedStore.syncTumblerData(tState.data, inventoryOnly ? {saveShared:false} : undefined);
       }
       if(window.HaetsalCloudStore && window.HaetsalCloudStore.saveTumblerData){
         return Promise.resolve(window.HaetsalCloudStore.saveTumblerData(normalizeData(tState.data), {returnResult:true})).catch(error => {
@@ -50563,7 +50564,12 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
   let returnedWaitingCleanupInFlight = false;
   let returnedWaitingCleanupRequested = false;
 
-  function applyCloudData(nextData){
+  function applyCloudData(nextData, notificationSource){
+    // normalizeData supplies default stock for an empty document. It cannot
+    // acknowledge or seed a retry of a cleanup already in progress.
+    if((returnedWaitingCleanupPending || returnedWaitingCleanupInFlight)
+      && (!Array.isArray(nextData?.tumblers) || !nextData.tumblers.length
+        || nextData.tumblers.some(item => !item || !item.status))) return;
     const normalized = normalizeData(nextData);
     const beforeSignature = JSON.stringify(normalizeData(tState.data));
     tState.data = window.HaetsalSharedStore && window.HaetsalSharedStore.syncTumblerData
@@ -50572,11 +50578,19 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
     const expiredChanged = cleanupExpiredRentOrderReservations(false);
     const returnedWaitingChanged = cleanupReturnedWaitingTumblers(false);
     if(returnedWaitingCleanupInFlight && (expiredChanged || returnedWaitingChanged)) returnedWaitingCleanupRequested = true;
+    // Another station can settle the same cleanup. Only an authoritative full
+    // snapshot may retire the retry, never the optimistic cache from saveData.
+    if(returnedWaitingCleanupPending && notificationSource === 'server'
+      && !expiredChanged && !returnedWaitingChanged && Array.isArray(nextData?.tumblers) && nextData.tumblers.length
+      && normalized.__haetsalDataGuard?.savedAt && normalized.__haetsalDataGuard.deviceId){
+      returnedWaitingCleanupPending = false;
+      returnedWaitingCleanupRequested = false;
+    }
     const dataChanged = beforeSignature !== JSON.stringify(normalizeData(tState.data));
     tState.saveState = 'saved';
     tState.saveStateText = `동기화 완료 ${formatAMPM(new Date())}`;
     if(returnedWaitingChanged || returnedWaitingCleanupPending) cleanupReturnedWaitingTumblers(true);
-    else if(expiredChanged) saveData();
+    else if(expiredChanged) saveData({inventoryOnly:true});
     if(dataChanged && personalTumblerMutationInFlight === 0){
       requestRentOrderScrollRestore();
       render();
@@ -50590,7 +50604,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
     const returnedWaitingChanged = cleanupReturnedWaitingTumblers(false);
     if(returnedWaitingCleanupInFlight && (expiredChanged || returnedWaitingChanged)) returnedWaitingCleanupRequested = true;
     if(returnedWaitingCleanupPending) cleanupReturnedWaitingTumblers(true);
-    else if(expiredChanged) saveData();
+    else if(expiredChanged) saveData({inventoryOnly:true});
   }
 
   const tState = {
@@ -50876,7 +50890,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
         reservationSource:null
       };
     });
-    if(changed && shouldSave) saveData();
+    if(changed && shouldSave) saveData({inventoryOnly:true});
     return changed;
   }
 
@@ -50906,7 +50920,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       const pendingData=JSON.stringify(tState.data.tumblers);
       returnedWaitingCleanupInFlight = true;
       returnedWaitingCleanupRequested = false;
-      Promise.resolve().then(() => saveData()).then(result => {
+      Promise.resolve().then(() => saveData({inventoryOnly:true})).then(result => {
         const requested = returnedWaitingCleanupRequested;
         returnedWaitingCleanupRequested = false;
         returnedWaitingCleanupInFlight = false;
@@ -54228,9 +54242,9 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
   });
 
   if(window.HaetsalCloudStore && window.HaetsalCloudStore.subscribeTumblerData){
-    window.HaetsalCloudStore.subscribeTumblerData(function(nextData){
+    window.HaetsalCloudStore.subscribeTumblerData(function(nextData, notificationSource){
       if(!nextData) return;
-      applyCloudData(nextData);
+      applyCloudData(nextData, notificationSource);
     });
   }
 
