@@ -13296,7 +13296,10 @@ window.HaetsalSharedStore = (function(){
     const deletedIds = (shared && shared.deletedUserIds) || {};
     if(id && deletedIds[id]) return true;
     const key = sharedUserKey(record);
-    if(key && ((shared && shared.deletedUserKeys) || {})[key]) return true;
+    if(key && ((shared && shared.deletedUserKeys) || {})[key]){
+      // A previous profile deletion must not hide a different, explicitly registered ID.
+      return !(id && Array.isArray(shared.users) && shared.users.some(user => user && str(user.id) === id));
+    }
     return false;
   }
 
@@ -13743,6 +13746,7 @@ window.HaetsalSharedStore = (function(){
     read,
     save,
     deleteUser,
+    sharedUserKey,
     syncOrderData,
     syncTumblerData,
     exportOrderUsers,
@@ -63824,13 +63828,17 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       };
       const next = JSON.parse(JSON.stringify(sharedData));
       next.users = users.filter(user => String(user && user.id || '') !== target);
+      // Commit deletion evidence together with membership and the admin status event.
+      next.deletedUserIds = { ...(sharedData.deletedUserIds || {}), [target]:changedAtClient };
+      const profileKey = window.HaetsalSharedStore.sharedUserKey(found);
+      if(profileKey) next.deletedUserKeys = { ...(sharedData.deletedUserKeys || {}), [profileKey]:changedAtClient };
       transaction.set(cloudDocRefs.shared, buildPayload(next));
       transaction.set(statusRef, { ...deletionRecord, serverUpdatedAt:serverTimestamp(), previousStatus:statusSnap.exists() ? String(statusSnap.data().status || '') : 'ACTIVE' });
       transaction.set(eventRef, { ...deletionRecord, eventId, serverCreatedAt:serverTimestamp() });
     });
     const [sharedVerified, statusVerified] = await Promise.all([getDocFromServer(cloudDocRefs.shared), getDocFromServer(statusRef)]);
     const sharedData = unwrapCouponRecalcDocData(sharedVerified);
-    if(!sharedVerified.exists() || sharedVerified.metadata.hasPendingWrites || !Array.isArray(sharedData.users) || sharedData.users.some(user => String(user && user.id || '') === target) || !statusVerified.exists() || statusVerified.data().status !== 'DELETED') throw new Error('삭제 후 서버 상태를 확인하지 못했습니다.');
+    if(!sharedVerified.exists() || sharedVerified.metadata.hasPendingWrites || !sharedData.deletedUserIds?.[target] || !Array.isArray(sharedData.users) || sharedData.users.some(user => String(user && user.id || '') === target) || !statusVerified.exists() || statusVerified.data().status !== 'DELETED') throw new Error('삭제 후 서버 상태를 확인하지 못했습니다.');
     return { sharedData, sharedMetadata:sharedVerified.metadata, statusRecord:{ ...statusVerified.data() } };
   }
 
@@ -63978,7 +63986,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
           const userId = String(source.id || '').trim();
           const name = String(source.name || '').trim();
           const dept = String(source.dept || source.department || '').trim();
-          if(nextSharedData.users.some(existing => String(existing && existing.id || '') === userId)){
+          if(nextSharedData.deletedUserIds?.[userId] || nextSharedData.users.some(existing => String(existing && existing.id || '') === userId)){
             throw new Error('동일한 신규 사용자 ID가 이미 저장되어 있습니다.');
           }
           const sameNameUsers = nextSharedData.users.filter(existing => String(existing && existing.name || '').trim().toLowerCase() === name.toLowerCase());
