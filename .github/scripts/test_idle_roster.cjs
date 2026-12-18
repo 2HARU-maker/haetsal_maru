@@ -58,3 +58,19 @@ function rosterTest(){
  console.log('PASS server roster, removal, stale cache, search and scroll (synthetic DOM)');
 }
 rosterTest();
+
+async function staffCases(){
+ let last,fail=true,id=0,adds=0,saves=0;
+ const tState={data:{staff:[{id:'one'}]},addStaffName:'alpha',addStaffBulk:'beta,gamma'};
+ const w={OrderModule:{deleteTumblerStaff:async()=>{if(fail)throw Error('failed');return true}},
+ HaetsalNewUserInitialCouponAtomic:{createUsers:async users=>{if(fail)throw Error('failed');adds+=users.length;return {sharedData:{users}}}},
+ HaetsalCloudStore:{applyRemote(){}}};
+ const c={window:w,tState,uid:()=>String(++id),findStaff:()=>tState.data.staff[0],tumblerList:()=>[],render(){},refreshFromShared(){},saveData:async opts=>{assert(opts.inventoryOnly);saves++},showAlert:x=>last=x};
+ vm.runInNewContext(extract(source,'  let staffWritePending','  function addHoliday()'),c);
+ await c.deleteStaff('one');assert.equal(last,'삭제 확인 필요');assert.equal(tState.data.staff.length,1);
+ await c.addStaffSingle();assert.equal(tState.addStaffName,'alpha');assert.equal(saves,0);
+ fail=false;await c.addStaffSingle();await c.addStaffBulk();assert.equal(adds,3);
+ await c.deleteStaff('one');assert.equal(last,'삭제 완료');assert.equal(tState.data.staff.length,0);assert.equal(saves,3);
+ console.log('PASS staff create single/bulk and delete success/failure');
+}
+staffCases().catch(e=>{console.error(e);process.exitCode=1});
