@@ -12313,12 +12313,13 @@ window.HaetsalFullscreen = (function(){
 </script>
 <script>
 window.HaetsalRuntimeGuard = (function(){
-  const APP_BUILD_NUMBER = 202612180818;
-  const APP_BUILD_LABEL = '20261218_0818';
+  const APP_BUILD_NUMBER = 202612190030;
+  const APP_BUILD_LABEL = '20261219_0030';
   const WRITE_SCHEMA_VERSION = 5;
   const IDLE_LIMIT_MS = 3 * 60 * 60 * 1000;
   const realtimeUnsubscribers = new Set();
   let stopped = false;
+  let idleStopped = false, awaitingRoster = false;
   let stoppedAt = '';
   let lastActivityAt = Date.now();
   let runtimePolicy = {
@@ -12349,6 +12350,7 @@ window.HaetsalRuntimeGuard = (function(){
   function blockByRuntimePolicy(reason){
     if(runtimePolicy.blocked && stopped) return false;
     runtimePolicy.blocked = true;
+    idleStopped = false;
     stopped = true;
     stoppedAt = new Date().toISOString();
     releaseRealtimeSubscriptions(reason || 'runtime-policy-blocked');
@@ -12462,6 +12464,7 @@ window.HaetsalRuntimeGuard = (function(){
         && document.getElementById('order-screen')?.classList.contains('active')){
         return false;
       }
+      idleStopped = true;
       stop(reason || 'idle-timeout');
       return true;
     }
@@ -12471,12 +12474,21 @@ window.HaetsalRuntimeGuard = (function(){
   function canWrite(reason){
     if(runtimePolicy.blocked) return false;
     if(checkIdle(reason || 'write-check')) return false;
-    return !stopped;
+    return !stopped && !awaitingRoster;
   }
 
-  function recordActivity(){
-    if(stopped) return;
-    if(checkIdle('idle-timeout-before-activity')) return;
+  function recordActivity(event){
+    if(!stopped) checkIdle('idle-timeout-before-activity');
+    if(stopped){
+      // A programmatic touch, visibility change or policy block must never restart a session.
+      if(!idleStopped || runtimePolicy.blocked || !event?.isTrusted) return;
+      stopped = idleStopped = false;
+      awaitingRoster = true;
+      stoppedAt = '';
+      lastActivityAt = Date.now();
+      window.dispatchEvent(new CustomEvent('haetsal:idle-resume'));
+      return;
+    }
     lastActivityAt = Date.now();
   }
 
@@ -12496,7 +12508,7 @@ window.HaetsalRuntimeGuard = (function(){
     };
   }
 
-  ['pointerdown','keydown','touchstart','mousedown','input','change'].forEach(eventName => {
+  ['wheel','click','pointerdown','keydown','touchstart','mousedown','input','change'].forEach(eventName => {
     try{ document.addEventListener(eventName, recordActivity, {capture:true, passive:true}); }catch(error){}
   });
   try{
@@ -12519,6 +12531,9 @@ window.HaetsalRuntimeGuard = (function(){
     getRuntimePolicy,
     isPolicyBlocked: function(){ return runtimePolicy.blocked === true; },
     isStopped: function(){ return stopped; },
+    isIdleStopped: () => idleStopped,
+    needsRoster: () => awaitingRoster,
+    confirmRoster: () => { if(!stopped && !runtimePolicy.blocked) awaitingRoster = false; },
     canWrite,
     touch: recordActivity,
     stop,
@@ -12837,7 +12852,19 @@ window.HaetsalCloudStore = (function(){
     }
   }
 
+  let sharedConfirmed = false;
+  function validateRoster(data){
+    if(!Array.isArray(data?.users) || !data.users.length) throw new Error('서버 사용자 명단 확인 필요');
+    const ids = new Set();
+    for(const row of data.users){
+      const id = String(row?.id || '').trim();
+      if(!id || ids.has(id) || data.deletedUserIds?.[id] || !Number.isFinite(row.coupons))
+        throw new Error('사용자 고유번호 또는 잔액 확인 필요');
+      ids.add(id);
+    }
+  }
   function applyRemote(key, value, snapshotMetadata){
+    if(key === 'shared' && (snapshotMetadata?.fromCache || snapshotMetadata?.hasPendingWrites) && sharedConfirmed) return getCache(key, null);
     if(window.HaetsalRuntimeGuard && window.HaetsalRuntimeGuard.isStopped && window.HaetsalRuntimeGuard.isStopped()) return getCache(key, null);
     if(value == null) return getCache(key, null);
     blockedKeys.delete(key);
@@ -12848,6 +12875,11 @@ window.HaetsalCloudStore = (function(){
     }
     const notificationSource = snapshotMetadata && snapshotMetadata.fromCache === false && snapshotMetadata.hasPendingWrites === false
       ? 'server' : (snapshotMetadata && snapshotMetadata.hasPendingWrites === true ? 'pending' : (snapshotMetadata && snapshotMetadata.fromCache === true ? 'cache' : 'remote'));
+    if(key === 'shared' && notificationSource === 'server'){
+      if(protectedRemote.protected) throw new Error('이전 버전 명단 확인 필요');
+      validateRoster(value);
+      sharedConfirmed = true;
+    }
     const applied = setCache(key, protectedRemote.value, true, notificationSource);
     const attempt = writeAttempts[key];
     const receiptText = key === 'order' && notificationSource !== 'server'
@@ -13264,7 +13296,10 @@ window.HaetsalSharedStore = (function(){
     const deletedIds = (shared && shared.deletedUserIds) || {};
     if(id && deletedIds[id]) return true;
     const key = sharedUserKey(record);
-    if(key && ((shared && shared.deletedUserKeys) || {})[key]) return true;
+    if(key && ((shared && shared.deletedUserKeys) || {})[key]){
+      // A previous profile deletion must not hide a different, explicitly registered ID.
+      return !(id && Array.isArray(shared.users) && shared.users.some(user => user && str(user.id) === id));
+    }
     return false;
   }
 
@@ -13711,8 +13746,10 @@ window.HaetsalSharedStore = (function(){
     read,
     save,
     deleteUser,
+    sharedUserKey,
     syncOrderData,
     syncTumblerData,
+    exportOrderUsers,
     hydrateOrderData,
     hydrateTumblerData
   };
@@ -24762,7 +24799,7 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
       const protectedMenuCatalogSync = getTimestampMs(state.sysSettings && state.sysSettings.menuCatalogUpdatedAt) &&
         (!getTimestampMs(synced && synced.sysSettings && synced.sysSettings.menuCatalogUpdatedAt) ||
           getTimestampMs(state.sysSettings && state.sysSettings.menuCatalogUpdatedAt) > getTimestampMs(synced && synced.sysSettings && synced.sysSettings.menuCatalogUpdatedAt));
-      state.users = Array.isArray(synced.users) ? mergeUsersWithLocalProtection(state.users, synced.users, { couponMode:'incoming' }) : [];
+      if(!hasServerRoster) state.users = Array.isArray(synced.users) ? mergeUsersWithLocalProtection(state.users, synced.users, { couponMode:'incoming' }) : [];
       state.orders = filterOrdersByClosedLiveGuards(filterOrdersByArchivedMarks(mergeOrdersForCloudSync(previousOrders, incomingOrders)));
       state.deliveryRecords = mergeDeliveryRecords(state.deliveryRecords, synced.deliveryRecords);
       state.logs = filterRowsBlockedByArchive(synced.logs, orderArchiveBlockedLogIds);
@@ -24808,6 +24845,46 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
             console.error('동기화 보호 저장 실패', error);
           }
         }, 0);
+      }
+    }
+
+    let hasServerRoster = false;
+    function acceptServerRoster(data){
+      const ids = new Set(data.users.map(row=>row.id));
+      const next = window.HaetsalSharedStore.exportOrderUsers(data.users);
+      state.users = next;
+      hasServerRoster = true;
+      state.selectedUserIds = (state.selectedUserIds || []).filter(id => ids.has(id));
+    }
+    let statusReadGeneration = 0;
+    window.addEventListener('haetsal:runtime-stopped', () => {
+      statusReadGeneration++;
+      state.adminRecordMetaLoaded = false;
+      state.accountStatusByUserId = {};
+    });
+    async function verifyRosterStatus(){
+      const cloud = getAdminRecordsCloud();
+      if(!cloud?.readRosterStatus || state.appRole !== 'ADMIN' || !isFirebaseAdminVerified()
+        || state.dashboardTab !== 'USERS' || window.HaetsalRuntimeGuard?.isStopped()
+        || window.HaetsalRuntimeGuard?.needsRoster?.() || isCouponRecalcQuotaBlocked()) return;
+      const generation = ++statusReadGeneration;
+      try{
+        const rows = await cloud.readRosterStatus();
+        if(generation !== statusReadGeneration || state.appRole !== 'ADMIN' ||
+           !isFirebaseAdminVerified() || state.dashboardTab !== 'USERS') return;
+        for(const [id, row] of Object.entries(rows)) rows[id] = { ...state.accountStatusByUserId[id], ...row };
+        state.accountStatusByUserId = rows;
+        const ids = new Set(state.users.map(row => row.id));
+        const missing = Object.values(rows).filter(row=>row.status === 'ACTIVE' && !ids.has(row.userId)).length;
+        const note = app.querySelector('#rosterCheck');
+        if(note) note.textContent = missing ? '활성 상태이지만 명단에 없는 계정 '+missing+'개 · 등록 이력 확인 필요' : '';
+        if(!adminUserSearchIsComposing && !app.querySelector('#adminUsersTableWrap')?.contains(document.activeElement))
+          updateAdminUsersSearchResults();
+      }catch(error){
+        if(generation === statusReadGeneration && state.appRole === 'ADMIN'){
+          const note = app.querySelector('#rosterCheck');
+          if(note) note.textContent = '계정 상태 대조 미완료';
+        }
       }
     }
 
@@ -29199,8 +29276,9 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
       };
     }
 
-    function handleApproveRegistrationRequest(requestId){
-      const request = findRegistrationRequestById(requestId);
+    const approvingRequests = new Set();
+    async function handleApproveRegistrationRequest(requestId){
+      let request = findRegistrationRequestById(requestId);
       if(!request){ showMessage('신청 내역을 찾을 수 없습니다.'); return; }
       if(getRegistrationStatus(request) !== 'PENDING'){ showMessage('대기 중인 신청만 승인할 수 있습니다.'); return; }
       if(findExistingUserByNameDept(request.name, request.dept)){
@@ -29208,7 +29286,22 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
         return;
       }
       const actorLabel = getCurrentActorLabel();
-      state.users.push(createApprovedUserFromRequest(request, actorLabel));
+      if(approvingRequests.has(requestId)) return;
+      approvingRequests.add(requestId);
+      try{
+        const created = await window.HaetsalNewUserInitialCouponAtomic.createUsers(
+          [createApprovedUserFromRequest(request, actorLabel)], [], {reason:'registration-approval'});
+        window.HaetsalCloudStore.applyRemote('shared', created.sharedData, created.sharedMetadata);
+      }catch(error){
+        showMessage(String(error?.message || '등록 결과 확인 필요'));
+        return;
+      }finally{ approvingRequests.delete(requestId); }
+      const latest = findRegistrationRequestById(requestId);
+      if(!latest || getRegistrationStatus(latest) !== 'PENDING'){
+        showMessage('사용자 등록 후 신청 상태가 변경되었습니다. 신청 이력을 확인하세요.');
+        return;
+      }
+      request = latest;
       request.status = 'APPROVED';
       request.reviewedAt = new Date().toISOString();
       request.reviewedBy = actorLabel;
@@ -29218,7 +29311,7 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
         requestedDept: request.dept,
         requestId: request.id
       });
-      saveData();
+      saveData({saveShared:false});
       render();
       showMessage('등록 신청이 승인되었습니다.');
     }
@@ -33758,7 +33851,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
                 <td style="text-align:center"><input type="checkbox" data-action="toggle-user-select" data-user-id="${user.id}" ${selectedUserIds.includes(user.id) ? 'checked' : ''}></td>
                 <td class="admin-user-identity"><span class="admin-user-name">${escapeHtml(user.name)}</span><span class="admin-user-dept">(${escapeHtml(user.dept || '소속없음')})</span>${user.nickname ? `<span class="admin-user-nickname">별명: ${escapeHtml(user.nickname)}</span>` : ''}</td>
                 <td style="text-align:center;color:${getCouponBalanceColor(user.coupons)};font-weight:900">${formatCouponBalanceDisplay(user.coupons)}</td>
-                <td style="text-align:center"><span class="status-chip ${isStaffMemberUser(user) ? 'green' : 'gray'}">${escapeHtml(getUserStaffTypeLabel(user))}</span></td>
+                <td style="text-align:center"><span class="status-chip ${isStaffMemberUser(user) ? 'green' : 'gray'}">${escapeHtml(getUserStaffTypeLabel(user))}</span>${getAdminUserAccountStatus(user.id)==='DELETED' ? '<strong>삭제 기록과 명단 불일치</strong>' : getAdminUserAccountStatus(user.id)==='SUSPENDED' ? '<strong>이용 정지</strong>' : ''}</td>
                 <td style="text-align:center">
                   <button class="btn btn-outline admin-user-detail-btn" data-action="open-user-detail" data-user-id="${user.id}">상세</button>
                 </td>
@@ -33791,7 +33884,10 @@ body.mobile-tablet-device .pos-keyboard-btn{
           dashboardTouchRenderDeferred = true;
           return;
         }
+        const scroll = [wrap.scrollLeft,wrap.scrollTop];
         wrap.innerHTML = renderAdminUsersTableContent();
+        wrap.scrollLeft = scroll[0];
+        wrap.scrollTop = scroll[1];
         updateAdminUserSelection();
       }
     }
@@ -33962,6 +34058,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
             <div style="max-width:320px;margin-bottom:14px">
               <input id="adminUserSearch" class="input" type="text" placeholder="이름 또는 부서로 검색" value="${escapeHtml(state.adminUserSearch)}">
             </div>
+            <div id="rosterCheck" role="status"></div>
             <div class="users-table-wrap" id="adminUsersTableWrap">
               ${renderAdminUsersTableContent()}
             </div>
@@ -42621,13 +42718,9 @@ body.mobile-tablet-device .pos-keyboard-btn{
       finally{ state.userAdminRecordBusy = false; render(); }
     }
 
-    async function confirmSafeDeleteUser(){
-      const user = getUserById(state.userAdminRecordUserId);
-      const reason = String(state.userAdminRecordReason || '').trim();
-      if(!user || !reason){ showMessage('삭제 사유를 입력하세요.'); return; }
-      if(hasActiveTumblerRentalForUser(user.id)){ showMessage('대여 중인 텀블러가 있어 삭제할 수 없습니다.'); return; }
-      state.userAdminRecordBusy = true; render();
-      try{
+    async function deleteVerifiedUser(user, reason){
+      if(!user || hasActiveTumblerRentalForUser(user.id)) throw new Error('사용자 또는 대여 상태를 확인하세요.');
+      if(!window.HaetsalRuntimeGuard.canWrite('delete-verified-user')) throw new Error('최신 명단 확인 후 다시 시도하세요.');
         const source = await loadCouponRecalcSourceData(user.id, '2026-04-01', { forceServer:true, cutoffAt:new Date().toISOString() });
         const support = state.materialSupportSummaryByUserId && state.materialSupportSummaryByUserId[user.id];
         const relatedCount = Number((source.orders || []).length) + Number((source.logs || []).length) + Number((source.couponEventRecords || []).length) + Number((source.offlineCouponUseRecords || []).length) + Number((source.recordResolutions || []).length) + Number((support && support.supportCount) || 0);
@@ -42648,6 +42741,28 @@ body.mobile-tablet-device .pos-keyboard-btn{
           allowNonZeroBalance:serverCoupons !== 0,
           relatedRecordCount:relatedCount
         });
+      return {result,serverCoupons};
+    }
+
+    async function deleteTumblerStaff(id){
+      const verified = await deleteVerifiedUser(getUserById(id),'텀블러 사용자 명단에서 삭제');
+      if(!verified) return false;
+      const {result} = verified;
+      state.accountStatusByUserId[id] = result.statusRecord;
+      window.HaetsalCloudStore.applyRemote('shared',result.sharedData,result.sharedMetadata);
+      return true;
+    }
+
+    async function confirmSafeDeleteUser(){
+      const user = getUserById(state.userAdminRecordUserId);
+      const reason = String(state.userAdminRecordReason || '').trim();
+      if(!user || !reason){ showMessage('삭제 사유를 입력하세요.'); return; }
+      if(hasActiveTumblerRentalForUser(user.id)){ showMessage('대여 중인 텀블러가 있어 삭제할 수 없습니다.'); return; }
+      state.userAdminRecordBusy = true; render();
+      try{
+        const verified = await deleteVerifiedUser(user, reason);
+        if(!verified) return;
+        const {result,serverCoupons} = verified;
         state.users = state.users.filter(item => item.id !== user.id);
         state.selectedUserIds = state.selectedUserIds.filter(id => id !== user.id);
         state.accountStatusByUserId[user.id] = result.statusRecord;
@@ -44266,6 +44381,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
       state.dashboardTab = 'USERS';
 
       render();
+      void verifyRosterStatus();
 
       requestAnimationFrame(() => {
         const bodyEl = app.querySelector('.dashboard-body');
@@ -51306,17 +51422,28 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
     }
 
     if(window.HaetsalCloudStore && window.HaetsalCloudStore.subscribeShared){
-      window.HaetsalCloudStore.subscribeShared(function(nextShared){
+      window.HaetsalCloudStore.subscribeShared(function(nextShared, source){
         if(!nextShared) return;
 
         refreshFromShared();
+        if(source === 'server') acceptServerRoster(nextShared);
         applyVerifiedCouponBalancesToStateUsers('shared-sync');
+        if(source === 'server' && window.HaetsalRuntimeGuard?.needsRoster?.()){
+          window.HaetsalRuntimeGuard.confirmRoster();
+          void verifyRosterStatus();
+        }
 
         if(
           state.currentView === 'ORDER_MAIN' ||
           state.currentView === 'ADMIN_DASHBOARD' ||
           state.currentView === 'MANAGER_DASHBOARD'
         ){
+          if(source === 'server' && !adminUserSearchIsComposing && isAdminUserSearchActiveForRemoteRender()){
+            const position = captureAdminUsersListScrollPosition();
+            updateAdminUsersSearchResults();
+            restoreAdminUsersListScrollPosition(position);
+            return;
+          }
           requestOrderScrollRestore();
           renderAfterRemoteOrderSync('shared-sync');
         }
@@ -51412,6 +51539,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
     };
 
     window.OrderModule = {
+      deleteTumblerStaff,
       adminDraftAtRisk(action){
         if(action==='close-cancel-order'){
           const original=getOrderById(state.cancelOrderTargetId)?.cancelReason || '';
@@ -53297,47 +53425,29 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
     return { ok:true, updated };
   }
 
-  function addStaffSingle(){
-    const name = String(tState.addStaffName || '').trim();
-    if(!name){
-      showAlert('알림', '이름을 입력해주세요.');
-      return;
-    }
-    tState.data.staff.push({
-      id: uid(),
-      name,
-      department: '',
-      isStaffMember: true,
-      totalRentalCount: 0,
-      returnCount: 0,
-      createdAt: new Date().toISOString()
-    });
-    tState.addStaffName = '';
-    saveAndRender();
+  let staffWritePending = false;
+  async function registerStaff(field){
+    if(staffWritePending) return;
+    const input = String(tState[field] || '');
+    const names = (field === 'addStaffBulk' ? input.split(/[\n,]+/) : [input]).map(name=>name.trim()).filter(Boolean);
+    if(!names.length) return showAlert('알림',field === 'addStaffBulk' ? '일괄 등록할 이름을 입력해주세요.' : '이름을 입력해주세요.');
+    staffWritePending = true;
+    try{
+      const users = names.map(name=>({id:uid(),name,department:'',isStaffMember:true,coupons:0,createdAt:new Date().toISOString()}));
+      const result = await window.HaetsalNewUserInitialCouponAtomic.createUsers(users,[],{reason:'tumbler-registration'});
+      window.HaetsalCloudStore.applyRemote('shared',result.sharedData,result.sharedMetadata);
+      if(tState[field] === input) tState[field] = '';
+      refreshFromShared();
+      await saveData({inventoryOnly:true});
+      render();
+    }catch(error){ showAlert('등록 확인 필요',String(error?.message || '서버 명단을 확인하세요.')); }
+    finally{ staffWritePending = false; }
   }
+  function addStaffSingle(){ return registerStaff('addStaffName'); }
+  function addStaffBulk(){ return registerStaff('addStaffBulk'); }
 
-  function addStaffBulk(){
-    const names = String(tState.addStaffBulk || '').split(/[\n,]+/).map(item => item.trim()).filter(Boolean);
-    if(!names.length){
-      showAlert('알림', '일괄 등록할 이름을 입력해주세요.');
-      return;
-    }
-    names.forEach(name => {
-      tState.data.staff.push({
-        id: uid(),
-        name,
-        department: '',
-        isStaffMember: true,
-        totalRentalCount: 0,
-        returnCount: 0,
-        createdAt: new Date().toISOString()
-      });
-    });
-    tState.addStaffBulk = '';
-    saveAndRender();
-  }
-
-  function deleteStaff(staffId){
+  async function deleteStaff(staffId){
+    if(staffWritePending) return;
     const staff = findStaff(staffId);
     if(!staff){
       showAlert('알림', '삭제할 사용자를 찾을 수 없습니다.');
@@ -53348,9 +53458,13 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       showAlert('삭제 불가', '현재 대여 중인 텀블러가 있는 사용자는 삭제할 수 없습니다.');
       return;
     }
-    if(window.HaetsalSharedStore && typeof window.HaetsalSharedStore.deleteUser === 'function'){
-      window.HaetsalSharedStore.deleteUser(staffId, staff);
-    }
+    staffWritePending = true;
+    try{
+      if(!await window.OrderModule.deleteTumblerStaff(staffId)) return;
+    }catch(error){
+      showAlert('삭제 확인 필요',String(error?.message || '서버 명단을 확인하세요.'));
+      return;
+    }finally{ staffWritePending = false; }
     tState.data.staff = tState.data.staff.filter(item => item.id !== staffId);
     if(tState.selectedStaffId === staffId){
       tState.selectedStaffId = null;
@@ -53363,7 +53477,8 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
     if(tState.storeCupStaffId === staffId){
       tState.storeCupStaffId = null;
     }
-    saveAndRender();
+    await saveData({inventoryOnly:true});
+    render();
     if(window.OrderModule && typeof window.OrderModule.refreshFromShared === 'function'){
       window.OrderModule.refreshFromShared();
       if(typeof window.OrderModule.render === 'function') window.OrderModule.render();
@@ -56452,6 +56567,8 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
     if(isConnectionStopped() || (typeof navigator !== 'undefined' && navigator.onLine === false) || document.hidden) return Promise.resolve(false);
     const scope = window.HaetsalRealtimeScope;
     const health = scope && scope.getRecoveryState ? scope.getRecoveryState() : null;
+    if(transition && window.HaetsalRuntimeGuard?.needsRoster?.() && ['online','foreground'].includes(reason))
+      return window.HaetsalConnection.resumeIdle();
     if(transition && (reason === 'online' || reason === 'foreground')) quietRecoveryAttempts = 0;
     if(transition && ['online','foreground','authenticated-scopes','server-scope-snapshot'].includes(reason) && (reason !== 'server-scope-snapshot' || (health && health.exhausted)) && scope && scope.recoverySignal) scope.recoverySignal(reason === 'online' || reason === 'foreground');
     if(connectionTimer && reason === 'late-policy' && connectionError === 'connection/wait-timeout'){
@@ -56502,10 +56619,10 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
     const failed = connectionState === 'failed';
     const liveError = connectionFailures.get('live-order-query');
     const receivingError = connectionFailures.size > (liveError === 'live-order-pending-write' ? 1 : 0);
-    const stages = { auth:'인증 상태', persistence:'로그인 저장소', login:'로그인', permission:'권한', policy:'앱 사용 가능 여부', 'permission-recheck':'현재 권한', snapshot:'현재 주문 목록', save:'원래 저장 결과' };
+    const stages = { roster:'사용자 명단·쿠폰 잔액', auth:'인증 상태', persistence:'로그인 저장소', login:'로그인', permission:'권한', policy:'앱 사용 가능 여부', 'permission-recheck':'현재 권한', snapshot:'현재 주문 목록', save:'원래 저장 결과' };
     const stage = stages[connectionRun && connectionRun.stage] || '연결';
     let message = '';
-    if(stopped) message = '동기화가 중지되었습니다. 앱 사용 상태를 확인하세요.';
+    if(stopped) message = window.HaetsalRuntimeGuard?.isIdleStopped?.() ? '3시간 미사용으로 중지됨 · 조작하면 자동 연결됩니다. 표시 잔액은 이전 값입니다.' : '동기화가 중지되었습니다. 앱 사용 상태를 확인하세요.';
     else if(offline) message = '오프라인 · 인터넷이 돌아오면 자동으로 확인합니다.';
     else if(quotaBlocked) message = '서버 사용 한도로 동기화가 중지되었습니다.';
     else if(connectionError === 'live-order-list-partial') message = '주문이 300건 이상으로 목록 일부만 표시됩니다.';
@@ -56516,6 +56633,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
     else if(receivingError && liveError && liveError !== 'live-order-pending-write') message = '최신 주문 목록 미확인';
     else if(receivingError) message = '일부 정보의 실시간 수신 미확인';
     else if(failed) message = '연결 복구 중';
+    if(window.HaetsalRuntimeGuard?.needsRoster?.()) message += (message ? ' ' : '') + '최신 명단·잔액 확인 전입니다. 표시된 값은 이전 자료입니다.';
     if(unknown) message += (message ? ' ' : '') + '원래 저장 결과는 미확정입니다. 같은 요청을 다시 처리하지 마세요.';
     // Routine policy checks and ordinary writes do not need a blocking progress bar.
     connectionNotice.hidden = !message;
@@ -56537,7 +56655,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
     run.stage = stage;
     renderConnectionNotice();
     // Reads are owned by this attempt. Only login, auth and original writes stay shared.
-    const key = stage === 'snapshot' || stage === 'policy' ? null : stage + ':' + (stage === 'login' || stage === 'persistence' || stage === 'auth' ? '' : operatorAuthGeneration);
+    const key = stage === 'roster' || stage === 'snapshot' || stage === 'policy' ? null : stage + ':' + (stage === 'login' || stage === 'persistence' || stage === 'auth' ? '' : operatorAuthGeneration);
     let task = key && connectionPendingSteps.get(key);
     if(!task){
       task = Promise.resolve().then(() => {
@@ -56590,7 +56708,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
     const scope = window.HaetsalRealtimeScope;
     const healthAtStart = scope && scope.getRecoveryState ? scope.getRecoveryState() : null;
     const liveAtStart = scope && scope.getLiveOrderSnapshot ? scope.getLiveOrderSnapshot() : null;
-    const limited = !!(automatic && connectionState === 'ready' && healthAtStart && healthAtStart.healthy
+    const limited = !!(!window.HaetsalRuntimeGuard?.needsRoster?.() && automatic && connectionState === 'ready' && healthAtStart && healthAtStart.healthy
       && (!healthAtStart.required || (liveAtStart && liveAtStart.ready)) && (healthAtStart.unauthenticated || isOriginalOrderSaveUnknown()));
     connectionAttempt += 1;
     if(!limited){ connectionState = 'starting'; connectionError = ''; }
@@ -56654,6 +56772,16 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       }
       resolveRuntimePolicyReady(policy);
       if(restoreRoleDenied) throw Object.assign(new Error('permission-denied'), { code:'permission-denied' });
+      if(window.HaetsalRuntimeGuard?.needsRoster?.()){
+        const snap = await waitForConnectionStep(run, 'roster', () => getDocFromServer(cloudDocRefs.shared));
+        if(!isCurrentConnectionRun(run) || isConnectionStopped() || !snap.exists()
+          || snap.metadata.fromCache || snap.metadata.hasPendingWrites)
+          throw Object.assign(new Error('사용자 명단 서버 확인 실패'), {code:'unavailable'});
+        const data = snap.data().data;
+        window.HaetsalCloudStore.applyRemote('shared', data, snap.metadata);
+        if(window.HaetsalRuntimeGuard.needsRoster()) throw new Error('명단·잔액 반영 확인 실패');
+        window.HaetsalRealtimeScope.sync();
+      }
       if(window.HaetsalViewRestore && window.HaetsalViewRestore.onConnectionReady) window.HaetsalViewRestore.onConnectionReady();
       if(manual && window.HaetsalRealtimeScope) window.HaetsalRealtimeScope.reconnect();
       // Verify the original receipt even when the independent current-list query is partial or stalled.
@@ -56703,7 +56831,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       if(!limited && connectionError !== 'connection/wait-timeout' && !['snapshot','save'].includes(run.stage)
         && !(run.stage === 'policy' && isTransientConnectionError(error) && connectionAttempt < 6)
         && !['saving','unknown'].includes(window.HaetsalCloudStore.getSyncStatus('order').phase)) window.HaetsalCloudStore.markAllConnectionErrors('클라우드 연결 실패 (' + connectionError + ')');
-      const retryPolicy = ['policy','snapshot'].includes(run.stage) && run.error === 'connection/wait-timeout';
+      const retryPolicy = ['policy','roster','snapshot'].includes(run.stage) && run.error === 'connection/wait-timeout';
       if((isTransientConnectionError(error) || retryPolicy) && connectionAttempt < 6 && !isConnectionStopped()
         && (typeof navigator === 'undefined' || navigator.onLine !== false)){
         const delay = Math.min(30000, 1000 * Math.pow(2, connectionAttempt - 1)) * (0.8 + Math.random() * 0.4);
@@ -56731,6 +56859,12 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
   }
 
   window.HaetsalConnection = {
+    resumeIdle:async () => {
+      if(connectionTask) await connectionTask.catch(()=>false);
+      if(!window.HaetsalRuntimeGuard?.needsRoster?.() || isConnectionStopped()) return false;
+      if(navigator.onLine === false){ renderConnectionNotice(); return false; }
+      return startConnectionAttempt(true);
+    },
     checkInterrupted:checkInterruptedConnection,
     reconnect:() => startConnectionAttempt(true),
     getState:() => ({ state:connectionState, attempt:connectionAttempt, error:connectionError, scopes:Array.from(connectionFailures.entries()), run:connectionRun && { id:connectionRun.id, automatic:connectionRun.automatic, limited:connectionRun.limited, reason:connectionRun.reason, error:connectionRun.error || '', stage:connectionRun.stage, elapsedMs:(connectionRun.finishedAt || Date.now()) - connectionRun.startedAt, finished:connectionRun.finished, ordersConfirmed:connectionRun.ordersConfirmed && (!connectionRun.isSnapshotCurrent || connectionRun.isSnapshotCurrent()) } }),
@@ -56796,6 +56930,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
   });
   window.addEventListener('online', event => { const changed = connectionWasOffline || event?.isTrusted === true; connectionWasOffline = false; renderConnectionNotice(); requestConnectionRecovery('online', changed); });
   document.addEventListener('visibilitychange', () => { const changed = connectionWasHidden && !document.hidden; connectionWasHidden = !!document.hidden; if(changed) requestConnectionRecovery('foreground', true); });
+  window.addEventListener('haetsal:idle-resume', () => window.HaetsalConnection.resumeIdle());
   window.addEventListener('haetsal:runtime-stopped', () => { if(connectionTimer) clearTimeout(connectionTimer); connectionTimer = null; if(connectionTask && connectionRun) connectionRun.cancel('runtime-stopped'); renderConnectionNotice(); });
 
   if(window.HaetsalCloudStore && typeof window.HaetsalCloudStore.subscribeSyncStatus === 'function'){
@@ -63693,14 +63828,18 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       };
       const next = JSON.parse(JSON.stringify(sharedData));
       next.users = users.filter(user => String(user && user.id || '') !== target);
+      // Commit deletion evidence together with membership and the admin status event.
+      next.deletedUserIds = { ...(sharedData.deletedUserIds || {}), [target]:changedAtClient };
+      const profileKey = window.HaetsalSharedStore.sharedUserKey(found);
+      if(profileKey) next.deletedUserKeys = { ...(sharedData.deletedUserKeys || {}), [profileKey]:changedAtClient };
       transaction.set(cloudDocRefs.shared, buildPayload(next));
       transaction.set(statusRef, { ...deletionRecord, serverUpdatedAt:serverTimestamp(), previousStatus:statusSnap.exists() ? String(statusSnap.data().status || '') : 'ACTIVE' });
       transaction.set(eventRef, { ...deletionRecord, eventId, serverCreatedAt:serverTimestamp() });
     });
     const [sharedVerified, statusVerified] = await Promise.all([getDocFromServer(cloudDocRefs.shared), getDocFromServer(statusRef)]);
     const sharedData = unwrapCouponRecalcDocData(sharedVerified);
-    if((sharedData.users || []).some(user => String(user && user.id || '') === target) || !statusVerified.exists() || statusVerified.data().status !== 'DELETED') throw new Error('삭제 후 서버 상태를 확인하지 못했습니다.');
-    return { sharedData, statusRecord:{ ...statusVerified.data() } };
+    if(!sharedVerified.exists() || sharedVerified.metadata.hasPendingWrites || !sharedData.deletedUserIds?.[target] || !Array.isArray(sharedData.users) || sharedData.users.some(user => String(user && user.id || '') === target) || !statusVerified.exists() || statusVerified.data().status !== 'DELETED') throw new Error('삭제 후 서버 상태를 확인하지 못했습니다.');
+    return { sharedData, sharedMetadata:sharedVerified.metadata, statusRecord:{ ...statusVerified.data() } };
   }
 
   async function readMaterialSupportRecords(userId){
@@ -63744,6 +63883,20 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
   }
 
   window.HaetsalAdminRecordsCloud = {
+    readRosterStatus:async ()=>{
+      assertAdminRecordsAccess();
+      const owner = auth.currentUser, generation = operatorAuthGeneration;
+      const snap = await getDocsFromServer(query(collection(db,'haetsalUserAccountStatus'), limit(300)));
+      assertAdminRecordsAccess();
+      if(owner !== auth.currentUser || generation !== operatorAuthGeneration || snap.size >= 300 ||
+        snap.metadata.fromCache || snap.metadata.hasPendingWrites) throw new Error('계정 상태 대조 미완료');
+      const rows = Object.create(null);
+      snap.forEach(doc => {
+        const row = doc.data();
+        if(row.userId) rows[row.userId] = { userId:row.userId, status:row.status };
+      });
+      return rows;
+    },
     readSummaries:readAdminRecordSummaries,
     readStatus:readAdminUserStatus,
     readSupportSummary:readMaterialSupportSummary,
@@ -63833,7 +63986,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
           const userId = String(source.id || '').trim();
           const name = String(source.name || '').trim();
           const dept = String(source.dept || source.department || '').trim();
-          if(nextSharedData.users.some(existing => String(existing && existing.id || '') === userId)){
+          if(nextSharedData.deletedUserIds?.[userId] || nextSharedData.users.some(existing => String(existing && existing.id || '') === userId)){
             throw new Error('동일한 신규 사용자 ID가 이미 저장되어 있습니다.');
           }
           const sameNameUsers = nextSharedData.users.filter(existing => String(existing && existing.name || '').trim().toLowerCase() === name.toLowerCase());
@@ -63902,6 +64055,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
     return {
       ok:true,
       users:verifiedUsers,
+      sharedMetadata:sharedVerifySnapshot.metadata,
       sharedData:JSON.parse(JSON.stringify(verifiedSharedData)),
       saved,
       count:saved.length,
@@ -66614,9 +66768,23 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
     return runTransaction(db, async transaction => {
       const snapshot = await transaction.get(ref);
       const serverData = snapshot.exists() ? getPayloadData(snapshot.data()) : {};
+      // Membership changes have dedicated transactions. A stale full save cannot add or remove IDs.
+      if(!snapshot.exists()) throw new Error('서버 사용자 명단을 찾을 수 없습니다.');
+      {
+        const serverIds = new Set((serverData.users || []).map(row=>row.id));
+        const ids = new Set((value.users || []).map(row=>row.id));
+        if(!serverIds.size || serverIds.size !== serverData.users.length || ids.size !== (value.users || []).length || ids.size !== serverIds.size ||
+          [...ids].some(id=>!id || !serverIds.has(id))) throw new Error('사용자 명단이 변경되었습니다. 최신 명단을 확인해주세요.');
+      }
       const protectedValue = mergeServerCouponVersionsIntoSharedWrite(serverData, value);
+      protectedValue.deletedUserIds = serverData.deletedUserIds || {};
+      protectedValue.deletedUserKeys = serverData.deletedUserKeys || {};
       protectedValue.users=(protectedValue.users||[]).map(user=>{
         const current=(serverData.users||[]).find(row=>String(row.id||'')===String(user.id||''));
+        if(current) for(const field of ['coupons','couponsUpdatedAt','couponBalanceVersion','lastRecalcRunId']){
+          if(Object.prototype.hasOwnProperty.call(current,field)) user[field]=current[field];
+          else delete user[field];
+        }
         if(!current||!(Date.parse(current.updatedAt)>(Date.parse(user.updatedAt||'')||0)))return user;
         const next={...user};for(const key of ['nickname','dept','department','defaultLocation','tumblerInfo','personalTumblers','password','updatedAt'])if(Object.prototype.hasOwnProperty.call(current,key))next[key]=current[key];
         return next;
@@ -66806,6 +66974,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
     function subscribeCloudDoc(key, scopeInstance){
       const scopeKey = 'cloud-doc-' + String(key || '');
       return onSnapshot(cloudDocRefs[key], { includeMetadataChanges:true }, snapshot => {
+        if(key === 'shared' && window.HaetsalRuntimeGuard?.needsRoster?.()) return;
         if(!markScopedRealtimeSubscriptionHealthy(scopeKey, scopeInstance, snapshot)) return;
         if(!snapshot.exists()) return;
         const payload = snapshot.data();
@@ -66823,7 +66992,13 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
             });
             return;
           }
-          window.HaetsalCloudStore.applyRemote(key, payload.data, snapshot.metadata);
+          try{
+            window.HaetsalCloudStore.applyRemote(key, payload.data, snapshot.metadata);
+          }catch(error){
+            if(key !== 'shared') throw error;
+            window.HaetsalCloudStore.markSyncError('shared','서버 명단 확인 필요');
+            window.HaetsalConnection?.scopeFailed?.(scopeKey,'invalid-roster');
+          }
         }
       }, error => {
         if(scopeInstance && scopeInstance.released) return;
