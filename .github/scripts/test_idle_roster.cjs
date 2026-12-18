@@ -74,3 +74,25 @@ async function staffCases(){
  console.log('PASS staff create single/bulk and delete success/failure');
 }
 staffCases().catch(e=>{console.error(e);process.exitCode=1});
+
+async function deleteCacheCase(){
+ const old={id:'old',name:'sample',dept:'team',coupons:0}, keeper={id:'keep',name:'fixture',coupons:2};
+ let data={users:[old,keeper]},status={};
+ const c={window:{},db:{},console,assertAdminRecordsAccess(){},auth:{currentUser:{uid:'admin'}},sanitizeCouponRecalcDocPart:x=>x,doc:(_,col)=>col,cloudDocRefs:{shared:'shared'},unwrapCouponRecalcDocData:x=>x.data(),buildPayload:x=>x,serverTimestamp:()=>1};
+ c.getDocFromServer=async ref=>({exists:()=>true,data:()=>ref==='shared'?data:status,metadata:{fromCache:false,hasPendingWrites:false}});
+ c.runTransaction=(_,f)=>f({get:c.getDocFromServer,set:(ref,value)=>{if(ref==='shared')data=value;if(ref==='haetsalUserAccountStatus')status=value}});
+ vm.createContext(c);
+ for(const key of ['HaetsalCloudStore','HaetsalSharedStore'])vm.runInContext(extract(source,'window.'+key+' = (function(){','</script>'),c);
+ vm.runInContext(extract(source,'  async function deleteAdminUser(','  async function readMaterialSupportRecords('),c);
+ const store=c.window.HaetsalCloudStore;
+ store.applyRemote('order',{users:[old,keeper]});
+ const result=await c.deleteAdminUser('old','fixture','sample',{expectedCoupons:0});
+ store.applyRemote('shared',result.sharedData,result.sharedMetadata);
+ const sync=()=>c.window.HaetsalSharedStore.syncTumblerData({staff:[old],tumblers:[]},{saveShared:false}).staff.map(x=>x.id).join(',');
+ assert.equal(sync(),'keep');
+ assert(data.deletedUserIds.old);assert(data.deletedUserKeys['sample\x01team']);
+ data.users.push({...old,id:'new'});store.applyRemote('shared',data,result.sharedMetadata);
+ assert.equal(sync(),'keep,new');
+ console.log('PASS real deletion transaction + stale order and staff cache + distinct re-registration ID');
+}
+deleteCacheCase().catch(e=>{console.error(e);process.exitCode=1});
