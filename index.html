@@ -12313,8 +12313,8 @@ window.HaetsalFullscreen = (function(){
 </script>
 <script>
 window.HaetsalRuntimeGuard = (function(){
-  const APP_BUILD_NUMBER = 202612190030;
-  const APP_BUILD_LABEL = '20261219_0030';
+  const APP_BUILD_NUMBER = 202612190052;
+  const APP_BUILD_LABEL = '20261219_0052';
   const WRITE_SCHEMA_VERSION = 5;
   const IDLE_LIMIT_MS = 3 * 60 * 60 * 1000;
   const realtimeUnsubscribers = new Set();
@@ -49132,6 +49132,11 @@ body.mobile-tablet-device .pos-keyboard-btn{
         && gesture.action === String(releasedButton.dataset.action || '')
         && gesture.orderId === String(releasedButton.dataset.orderId || '')
         && gesture.feedbackKey && completionActionKey(getProductionCompletionFeedbackKey(order)) === gesture.feedbackKey;
+      if(gesture.deliveryTouch){
+        const stationary = !gesture.moved && distance < COMPLETION_SCROLL_GUARD_DISTANCE && !scrollChanged;
+        gesture.staleDelivery = stationary && releasedButton && gesture.orderId === releasedButton.dataset.orderId
+          && (!sameTarget || completionActionKey(releasedButton.dataset.completionFeedbackKey) !== gesture.feedbackKey);
+      }
       gesture.releaseButton = sameTarget ? releasedButton : null;
       gesture.retargeted = !sameTarget;
       return gesture.moved || distance >= COMPLETION_SCROLL_GUARD_DISTANCE || scrollChanged || gesture.retargeted;
@@ -49148,11 +49153,26 @@ body.mobile-tablet-device .pos-keyboard-btn{
       };
     }
 
+    // While a completed card disappears, the browser may retarget the follow-up
+    // click to a different action under the finger. A fresh press starts a new gesture.
+    function cancelDeliveryHold(){
+      if(completionScrollGesture?.deliveryTouch) completionScrollGesture.cancelled = true;
+    }
+    function clearDeliveryRelease(){
+      if(completionBlockedClick?.deliveryRelease) completionBlockedClick = null;
+    }
     function handleCompletionGuardClick(event){
       const btn = getCompletionScrollGuardButton(event.target);
       const blocked = completionBlockedClick;
       // Keyboard/assistive activation is a new action, not the click left by a drag.
-      if(!btn || !blocked || event.detail === 0) return;
+      if(!blocked || event.detail === 0) return;
+      if(blocked.deliveryRelease && (event.pointerType === 'touch' || event.sourceCapabilities?.firesTouchEvents || Date.now() <= blocked.until)){
+        completionBlockedClick = null;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        return;
+      }
+      if(!btn) return;
       if(!blocked.interrupted && Date.now() > Number(blocked.until || 0)){
         completionBlockedClick = null;
         return;
@@ -49170,6 +49190,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
 
     function startCompletionPointerGesture(event){
       const btn = getCompletionScrollGuardButton(event.target);
+      if(event.isPrimary === false && event.pointerType === 'touch' && completionScrollGesture?.deliveryTouch) completionScrollGesture.cancelled = true;
       if(!btn || event.isPrimary === false || (event.button != null && event.button !== 0)) return;
       observeTabletRuntime('observeCompletion', {
         action:String(btn.dataset.action || ''),
@@ -49181,6 +49202,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
       const scrollContainer = getCompletionScrollContainer();
       completionScrollGesture = {
         pointerId:event.pointerId,
+        deliveryTouch:event.pointerType === 'touch' && btn.dataset.action === 'delivery-record-complete',
         button:btn,
         action:String(btn.dataset.action || ''),
         orderId:String(btn.dataset.orderId || ''),
@@ -49229,6 +49251,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
     function startCompletionTouchGesture(event){
       const btn = getCompletionScrollGuardButton(event.target);
       const touch = event.changedTouches && event.changedTouches[0];
+      if(event.touches?.length > 1 && completionScrollGesture?.deliveryTouch){ completionScrollGesture.cancelled = true; return; }
       if(!btn || !touch) return;
       observeTabletRuntime('observeCompletion', {
         action:String(btn.dataset.action || ''),
@@ -49240,6 +49263,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
       const scrollContainer = getCompletionScrollContainer();
       completionScrollGesture = {
         touchIdentifier:touch.identifier,
+        deliveryTouch:btn.dataset.action === 'delivery-record-complete',
         button:btn,
         action:String(btn.dataset.action || ''),
         orderId:String(btn.dataset.orderId || ''),
@@ -49270,6 +49294,21 @@ body.mobile-tablet-device .pos-keyboard-btn{
     }
 
     function finishCompletionGesture(gesture, moved){
+      if(gesture.deliveryTouch){
+        // The dashboard may replace the card between touch release and the native click.
+        // Use the existing guarded click path once, only for an unchanged, verified target.
+        rememberCompletionBlockedClick(gesture);
+        completionBlockedClick.deliveryRelease = true;
+        if(gesture.staleDelivery){
+          requestOrderLifecycleRender();
+          showMessage(gesture.feedbackKey ? '주문 상태가 변경되었습니다. 최신 배달 목록을 확인해 주세요.' : '관리자 또는 매니저 연결을 확인해 주세요.');
+          return;
+        }
+        if(moved || !gesture.releaseButton || gesture.cancelled) return;
+        completionBlockedClick.retargeted = true;
+        gesture.releaseButton.click();
+        return;
+      }
       if(moved){ rememberCompletionBlockedClick(gesture); return; }
       if(gesture.releaseButton !== gesture.button){
         // A replaced DOM node cannot receive the browser's original compatibility click.
@@ -49286,16 +49325,19 @@ body.mobile-tablet-device .pos-keyboard-btn{
     }
 
     if(window.PointerEvent){
+      document.addEventListener('pointerdown', clearDeliveryRelease, true);
       document.addEventListener('pointerdown', startCompletionPointerGesture, true);
       document.addEventListener('pointermove', moveCompletionPointerGesture, true);
       document.addEventListener('pointerup', endCompletionPointerGesture, true);
       document.addEventListener('pointercancel', cancelCompletionPointerGesture, true);
     }else{
+      document.addEventListener('touchstart', clearDeliveryRelease, true);
       document.addEventListener('touchstart', startCompletionTouchGesture, true);
       document.addEventListener('touchmove', moveCompletionTouchGesture, true);
       document.addEventListener('touchend', endCompletionTouchGesture, true);
       document.addEventListener('touchcancel', cancelCompletionTouchGesture, true);
       document.addEventListener('mousedown', event => {
+        if(event.sourceCapabilities?.firesTouchEvents === false) clearDeliveryRelease();
         if(!completionBlockedClick?.interrupted || event.button !== 0 || !getCompletionScrollGuardButton(event.target)) return;
         // Legacy hybrid devices can have a real mouse but no Pointer Events.
         if(event.sourceCapabilities?.firesTouchEvents === false){
@@ -49303,6 +49345,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
         }
       }, true);
     }
+    document.addEventListener('contextmenu', cancelDeliveryHold, true);
     document.addEventListener('click', handleCompletionGuardClick, true);
     function releaseInterruptedDashboardGesture(){
       if(completionScrollGesture){
@@ -49472,6 +49515,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
         if(!seen || seen !== completionActionKey(getProductionCompletionFeedbackKey(getOrderById(btn.dataset.orderId)))){
           event.preventDefault();
           requestOrderLifecycleRender();
+          if(action === 'delivery-record-complete') showMessage(seen ? '주문 상태가 변경되었습니다. 최신 배달 목록을 확인해 주세요.' : '관리자 또는 매니저 연결을 확인해 주세요.');
           return;
         }
       }
@@ -50835,7 +50879,17 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
         handleDeliveryRecordStart(btn.dataset.orderId);
       }
       else if(action === 'delivery-record-complete'){
-        handleDeliveryRecordComplete(btn.dataset.orderId);
+        const guard = window.HaetsalRuntimeGuard;
+        if(guard?.isStopped?.() || guard?.needsRoster?.()){
+          showMessage('연결 확인 중입니다. 연결이 복구되면 배달 완료를 다시 눌러 주세요.');
+          return;
+        }
+        try{
+          await handleDeliveryRecordComplete(btn.dataset.orderId);
+        }catch(error){
+          console.warn('배달 완료 결과 확인 필요', String(error?.code || 'unknown'));
+          showMessage('배달 완료 결과를 확인하지 못했습니다. 완료 내역과 주문 상태를 확인해 주세요.');
+        }
       }
       else if(action === 'delivery-record-complete-cancel'){
         handleDeliveryRecordCompleteCancel(btn.dataset.orderId);
