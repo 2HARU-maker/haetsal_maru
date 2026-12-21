@@ -12313,8 +12313,8 @@ window.HaetsalFullscreen = (function(){
 </script>
 <script>
 window.HaetsalRuntimeGuard = (function(){
-  const APP_BUILD_NUMBER = 202612190052;
-  const APP_BUILD_LABEL = '20261219_0052';
+  const APP_BUILD_NUMBER = 202612220052;
+  const APP_BUILD_LABEL = '20261222_0052';
   const WRITE_SCHEMA_VERSION = 5;
   const IDLE_LIMIT_MS = 3 * 60 * 60 * 1000;
   const realtimeUnsubscribers = new Set();
@@ -12532,6 +12532,7 @@ window.HaetsalRuntimeGuard = (function(){
     isPolicyBlocked: function(){ return runtimePolicy.blocked === true; },
     isStopped: function(){ return stopped; },
     isIdleStopped: () => idleStopped,
+    checkIdle,
     needsRoster: () => awaitingRoster,
     confirmRoster: () => { if(!stopped && !runtimePolicy.blocked) awaitingRoster = false; },
     canWrite,
@@ -35269,6 +35270,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
           productionCycle,
           completionEventId
         });
+        if(row === null) return { missing:true, request:null };
         if(!(row && typeof row === 'object')) return null;
         const cloudStatus = String(row.status || '').toUpperCase();
         const merged = cloudStatus !== 'COMPLETED' ? mergeCompletionRequestsIntoLocalQueue([row]) : [];
@@ -35399,7 +35401,19 @@ body.mobile-tablet-device .pos-keyboard-btn{
       markCompletionRequestOnLocalOrder(request.orderId, 'retrying', '완료 반영 확인 중');
 
       try{
-        const processingSaveResult = await saveCompletionRequestCloudState(activeRequest, 'PROCESSING', '').catch(error => {
+        // Only a fresh pickup can create its request inside the existing lease transaction.
+        const docs = window.HaetsalLiveOrderDocs;
+        const canClaim = typeof docs.claimCompletionRequest === 'function';
+        const firstClaim = canClaim && opts.firstClaimSession && attemptCount === 1 && !opts.recoverySession;
+        const claim = () => docs.claimCompletionRequest({
+          ...activeRequest,
+          clientSessionId:String(state.clientSessionId || ''),
+          leaseDurationMs:ORDER_COMPLETION_PROCESSING_LEASE_MS,
+          firstClaimSession:firstClaim ? opts.firstClaimSession : ''
+        });
+        const processingSaveResult = await (firstClaim ? claim()
+          : saveCompletionRequestCloudState(activeRequest, 'PROCESSING', '')).catch(error => {
+          if(firstClaim) markFirestoreQuotaRetryBlocked(error);
           console.warn('completion request processing cloud save skipped', error);
           if(!isCompletionRetryableError(error)) throw error;
           return { skipped:true, error };
@@ -35411,14 +35425,26 @@ body.mobile-tablet-device .pos-keyboard-btn{
           if(!opts.silent) requestOrderLifecycleRender();
           return { status:'pending', error:processingSaveResult.error };
         }
-        if(window.HaetsalLiveOrderDocs && typeof window.HaetsalLiveOrderDocs.claimCompletionRequest === 'function'){
-          const claimResult = await window.HaetsalLiveOrderDocs.claimCompletionRequest({
-            ...activeRequest,
-            clientSessionId:String(state.clientSessionId || ''),
-            leaseDurationMs:ORDER_COMPLETION_PROCESSING_LEASE_MS
-          });
+        if(firstClaim && opts.firstClaimSession !== orderRecoverySession()) return { status:'session-changed', skipped:true };
+        if(canClaim){
+          const claimResult = firstClaim ? processingSaveResult : await claim();
+          if(firstClaim && claimResult?.status === 'request-conflict'){
+            updateCompletionRequestQueueItem(activeRequest.completionEventId, { status:'needs-check', lastError:'request-conflict' });
+            markCompletionRequestOnLocalOrder(activeRequest.orderId, 'needs-check', '상태 확인 필요');
+            if(!opts.silent) requestOrderLifecycleRender();
+            return claimResult;
+          }
           if(claimResult && claimResult.status === 'processing-by-other'){
-            updateCompletionRequestQueueItem(activeRequest.completionEventId, { status:'pending', lastError:'processing-by-other' });
+            const serverRequest = firstClaim && claimResult.serverRequest;
+            if(serverRequest){
+              const pending = readCompletionRequestQueueLocal().find(row => row.completionEventId === activeRequest.completionEventId);
+              if(!pending || pending.status === 'needs-check'
+                || pending.completionOperationId !== activeRequest.completionOperationId) return claimResult;
+            }
+            // The lease timer rereads this row before verifying the event and live revision.
+            updateCompletionRequestQueueItem(activeRequest.completionEventId, {
+              ...(serverRequest || {}), status:'pending', lastError:'processing-by-other'
+            });
             markCompletionRequestOnLocalOrder(activeRequest.orderId, 'pending', '다른 매니저 기기에서 완료 반영 확인 중');
             scheduleCompletionRequestAfterForeignLease(activeRequest, claimResult.leaseUntilMs);
             if(!opts.silent) requestOrderLifecycleRender();
@@ -36692,7 +36718,9 @@ body.mobile-tablet-device .pos-keyboard-btn{
           result:'started',
           busyCount:productionCompletionInteractionBusyOrderIds.size
         });
-        const result = await processCompletionRequestQueueItem(request, { silent:false });
+        const firstClaimSession = hydratedCompletionRequest?.missing && !opts.recoveryConfirmed
+          && order.deliveryType === 'PICKUP' && !request.attemptCount ? orderRecoverySession() : '';
+        const result = await processCompletionRequestQueueItem(request, { silent:false, firstClaimSession });
         observeTabletRuntime('observeCompletion', {
           action:'complete-order',
           phase:'transaction-result',
@@ -56916,7 +56944,16 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
     resumeIdle:async () => {
       if(connectionTask) await connectionTask.catch(()=>false);
       if(!window.HaetsalRuntimeGuard?.needsRoster?.() || isConnectionStopped()) return false;
-      if(navigator.onLine === false){ renderConnectionNotice(); return false; }
+      if(navigator.onLine === false){
+        // Idle teardown cancels wake timers. The device may have gone offline while asleep.
+        connectionWasOffline = true;
+        scheduleOfflineWake();
+        renderConnectionNotice();
+        return false;
+      }
+      // Consume any pre-idle offline signal before authenticating. It cannot retry a denied roster.
+      clearOfflineWake();
+      connectionWasOffline = false;
       return startConnectionAttempt(true);
     },
     checkInterrupted:checkInterruptedConnection,
@@ -56941,6 +56978,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
   // Local-only watchdog. Never interpret a quiet, healthy queue as disconnected.
   // Retry only a failed transport or a listener already marked unconfirmed.
   function checkInterruptedConnection(){
+    if(resumeMissedOnline()) return;
     if(document.hidden || isConnectionStopped() || (typeof navigator !== 'undefined' && navigator.onLine === false) || connectionTask
       || connectionTimer || connectionRecoveryQueued || connectionState === 'blocked') return;
     const scope = window.HaetsalRealtimeScope;
@@ -56973,8 +57011,34 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
   window.addEventListener('focus', checkInterruptedConnection);
   let connectionWasOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
   let connectionWasHidden = !!document.hidden;
+  let offlineWakeTimer = null;
+  function clearOfflineWake(){
+    if(offlineWakeTimer !== null) clearTimeout(offlineWakeTimer);
+    offlineWakeTimer = null;
+  }
+  function resumeMissedOnline(){
+    if(!connectionWasOffline || document.hidden || isConnectionStopped() || connectionState === 'blocked'
+      || window.HaetsalFirestoreQuotaGuard?.isBlocked?.() || typeof navigator === 'undefined' || navigator.onLine !== true) return false;
+    if(window.HaetsalRuntimeGuard?.checkIdle?.('idle-timeout-before-network-wake')) return false;
+    clearOfflineWake();
+    connectionWasOffline = false;
+    renderConnectionNotice();
+    requestConnectionRecovery('online', true);
+    return true;
+  }
+  // Only sample the local browser flag after an offline edge. Long outages use the existing idle tick.
+  function scheduleOfflineWake(step = 0){
+    clearOfflineWake();
+    const delays = [1000, 3000, 8000];
+    if(!connectionWasOffline || step >= delays.length || document.hidden || isConnectionStopped()) return;
+    offlineWakeTimer = setTimeout(() => {
+      offlineWakeTimer = null;
+      if(!resumeMissedOnline()) scheduleOfflineWake(step + 1);
+    }, delays[step]);
+  }
   window.addEventListener('offline', () => {
     connectionWasOffline = true;
+    scheduleOfflineWake();
     window.HaetsalRealtimeScope?.noteOffline?.();
     if(connectionRun && connectionRun.stage === 'policy'){
       if(connectionTimer){ clearTimeout(connectionTimer); connectionTimer = null; }
@@ -56982,10 +57046,24 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
     }
     renderConnectionNotice();
   });
-  window.addEventListener('online', event => { const changed = connectionWasOffline || event?.isTrusted === true; connectionWasOffline = false; renderConnectionNotice(); requestConnectionRecovery('online', changed); });
-  document.addEventListener('visibilitychange', () => { const changed = connectionWasHidden && !document.hidden; connectionWasHidden = !!document.hidden; if(changed) requestConnectionRecovery('foreground', true); });
+  window.addEventListener('online', event => {
+    clearOfflineWake();
+    const changed = connectionWasOffline || event?.isTrusted === true;
+    connectionWasOffline = false;
+    renderConnectionNotice();
+    requestConnectionRecovery('online', changed);
+  });
+  document.addEventListener('visibilitychange', () => {
+    const changed = connectionWasHidden && !document.hidden;
+    connectionWasHidden = !!document.hidden;
+    if(changed && !resumeMissedOnline()){
+      if(connectionWasOffline) scheduleOfflineWake();
+      requestConnectionRecovery('foreground', true);
+    }
+  });
+  if(connectionWasOffline) scheduleOfflineWake();
   window.addEventListener('haetsal:idle-resume', () => window.HaetsalConnection.resumeIdle());
-  window.addEventListener('haetsal:runtime-stopped', () => { if(connectionTimer) clearTimeout(connectionTimer); connectionTimer = null; if(connectionTask && connectionRun) connectionRun.cancel('runtime-stopped'); renderConnectionNotice(); });
+  window.addEventListener('haetsal:runtime-stopped', () => { clearOfflineWake(); if(connectionTimer) clearTimeout(connectionTimer); connectionTimer = null; if(connectionTask && connectionRun) connectionRun.cancel('runtime-stopped'); renderConnectionNotice(); });
 
   if(window.HaetsalCloudStore && typeof window.HaetsalCloudStore.subscribeSyncStatus === 'function'){
     window.HaetsalCloudStore.subscribeSyncStatus('order', () => { renderConnectionNotice(); requestConnectionRecovery('original-save-status'); });
@@ -59402,11 +59480,30 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
     const leaseDurationMs = Math.max(30 * 1000, Math.min(5 * 60 * 1000, Number(req.leaseDurationMs || 0) || (2 * 60 * 1000)));
     if(!orderId || !completionEventId || !ownerSessionId) return { ok:false, status:'invalid-processing-owner', needsCheck:true };
     await firebaseReadyPromise;
-    return runTransaction(db, async(transaction) => {
+    const foreignLease = record => {
+      const lease = { ok:false, status:'processing-by-other', orderId, productionCycle, completionEventId,
+        leaseUntilMs:Number(record.processingLeaseUntilMs) };
+      if(!req.firstClaimSession) return lease;
+      // Only a verified, matching server request can replace a losing first attempt.
+      if(record.status !== 'PROCESSING' || !String(record.completionOperationId || '').trim()
+        || Number(record.baseStatusRevision || 0) !== Number(req.baseStatusRevision || 0)){
+        return { status:'request-conflict', needsCheck:true };
+      }
+      lease.serverRequest = {
+        completionOperationId:String(record.completionOperationId),
+        requestedAt:String(record.requestedAt || ''), requestedBy:String(record.requestedBy || ''),
+        attemptCount:Math.max(Number(record.attemptCount || 0), Number(req.attemptCount || 0))
+      };
+      return lease;
+    };
+    const claim = async(transaction) => {
       const requestRef = getCompletionRequestRef(completionEventId);
       const requestSnap = await transaction.get(requestRef);
       if(req.recoverySession && req.recoverySession !== getCancelledFollowupSessionKey()) return { status:'session-changed' };
-      if(!requestSnap.exists() && (!req.recoverySession || req.sawRequest)) return { ok:false, status:'missing-request', needsCheck:true };
+      if(req.firstClaimSession && req.firstClaimSession !== getCancelledFollowupSessionKey()) return { status:'session-changed' };
+      const createWithLease = req.firstClaimSession && !req.recoverySession && req.attemptCount === 1
+        && req.completionOperationId && req.requestedAt && req.requestedBy;
+      if(!requestSnap.exists() && !createWithLease && (!req.recoverySession || req.sawRequest)) return { ok:false, status:'missing-request', needsCheck:true };
       const requestData = requestSnap.exists() ? getPayloadData(requestSnap.data()) : req;
       if(req.recoverySession && requestSnap.exists() && (String(requestData?.completionOperationId || '') !== String(req.completionOperationId || '')
         || !['PROCESSING','PENDING','COMPLETED'].includes(String(requestData?.status || '')))){
@@ -59422,7 +59519,10 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       const currentOwner = String(requestData.processingOwnerSessionId || '');
       const currentLeaseUntilMs = Number(requestData.processingLeaseUntilMs || 0);
       if(currentOwner && currentOwner !== ownerSessionId && currentLeaseUntilMs > nowMs){
-        return { ok:false, status:'processing-by-other', orderId, productionCycle, completionEventId, leaseUntilMs:currentLeaseUntilMs };
+        return foreignLease(requestData);
+      }
+      if(createWithLease && requestSnap.exists() && requestData.completionOperationId !== req.completionOperationId){
+        return { status:'request-conflict', needsCheck:true };
       }
       if(req.recoverySession){
         const liveSnap = await transaction.get(getLiveOrderRef(orderId));
@@ -59450,7 +59550,32 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       });
       transaction.set(requestRef, buildPayload(claimedPayload), { merge:true });
       return { ok:true, status:'claimed', orderId, productionCycle, completionEventId, leaseUntilMs };
-    });
+    };
+    if(!req.firstClaimSession || req.recoverySession) return runTransaction(db, claim);
+    // In a simultaneous create, replaying the losing claim competes with the winner's final write.
+    // A server read may confirm another lease or an existing result, never grant ownership.
+    try{
+      return await runTransaction(db, claim, { maxAttempts:1 });
+    }catch(error){
+      const code = String(error && error.code || '').replace(/^firestore\//, '');
+      if(req.firstClaimSession !== getCancelledFollowupSessionKey()) return { status:'session-changed' };
+      if(code === 'already-exists'){
+        const snapshot = await getDocFromServer(getCompletionRequestRef(completionEventId));
+        if(req.firstClaimSession !== getCancelledFollowupSessionKey()) return { status:'session-changed' };
+        const current = snapshot.exists() && getPayloadData(snapshot.data());
+        if(current && snapshot.metadata && snapshot.metadata.fromCache === false && !snapshot.metadata.hasPendingWrites
+          && isMatchingCompletionRequestData(current, orderId, productionCycle, completionEventId, '')){
+          if(current.status === 'COMPLETED') return { ok:true, status:'already-completed', orderId, productionCycle, completionEventId };
+          if(current.status === 'PROCESSING' && current.processingOwnerSessionId && current.processingOwnerSessionId !== ownerSessionId
+            && Number(current.processingLeaseUntilMs) > Date.now()){
+            return foreignLease(current);
+          }
+        }
+        return { status:'request-conflict', needsCheck:true };
+      }
+      if(!['aborted','failed-precondition','unavailable','deadline-exceeded','internal','unknown'].includes(code)) throw error;
+      return runTransaction(db, claim, { maxAttempts:4 });
+    }
   }
 
   async function readOpenCompletionRequestDocuments(){
@@ -59754,9 +59879,19 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       const liveRef = getLiveOrderRef(requestedOrderId);
       const requestRef = getCompletionRequestRef(requestedEventId);
       const eventRef = getCompletionEventRef(requestedEventId);
-      const liveSnap = await transaction.get(liveRef);
-      const requestSnap = await transaction.get(requestRef);
-      const eventSnap = await transaction.get(eventRef);
+      const reads = await Promise.allSettled([
+        transaction.get(liveRef), transaction.get(requestRef), transaction.get(eventRef)
+      ]);
+      // Give a quota block precedence over a concurrent retryable failure.
+      for(const read of reads){
+        if(read.status === 'rejected' && markFirestoreQuotaExceeded(read.reason, 'order-completion-read')){
+          // Application errors stop SDK transaction retries. Keep the quota code for the outer guard.
+          throw Object.assign(new Error('resource-exhausted'), { code:'resource-exhausted', cause:read.reason });
+        }
+      }
+      const failedRead = reads.find(read => read.status === 'rejected');
+      if(failedRead) throw failedRead.reason;
+      const [liveSnap, requestSnap, eventSnap] = reads.map(read => read.value);
       let liveData = liveSnap.exists() ? getPayloadData(liveSnap.data()) : {};
       let liveOrder = liveSnap.exists() ? getOfficialLiveOrderFromData(liveSnap.data()) : requestOrder;
       if(!liveOrder && canUseLegacyCompletionNormalization(req, requestOrder)){
@@ -59834,6 +59969,16 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
         const now = new Date().toISOString();
         const liveDoneEventId = String(liveOrder.completionEventId || liveData.completionEventId || '');
         if(requestCanComplete && liveDoneEventId === requestedEventId){
+          // A concurrent pickup can finish while this device is waiting for the lease.
+          // A fully reconciled request needs no second timestamp/attempt write.
+          const priorEvent = eventSnap.exists() ? getPayloadData(eventSnap.data()) : null;
+          if(!isDeliveryOrder && !req.recoverySession && liveStatus === 'PICKUP_DONE'
+            && liveOrder.id === requestedOrderId && liveOrder.completionCommitted === true
+            && requestStatus === 'COMPLETED' && !processingOwnerSessionId && processingLeaseUntilMs === 0
+            && !requestData.lastError && priorEvent && priorEvent.status === liveStatus
+            && isMatchingCompletionEventData(priorEvent, requestedOrderId, liveCycle, requestedEventId)){
+            return { ok:true, status:'already-completed', orderId:requestedOrderId, productionCycle:liveCycle, completionEventId:requestedEventId, order:liveOrder, deliveryRecord };
+          }
           const completedRequestPayload = makeCompletionRequestCloudPayload({
             ...requestData,
             orderId:requestedOrderId,
@@ -60175,9 +60320,29 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
     const targetStage = normalizeLiveOrderWorkStage(req.targetStage);
     if(!orderId || !targetStage || targetStage === 'DONE') return { ok:false, status:'invalid-data', needsCheck:true };
     await firebaseReadyPromise;
+    const recordsDeliveryProductionCompletion = req.productionCompleted === true && targetStage === 'DELIVERY_WAITING';
+    const deliveryRecordRef = recordsDeliveryProductionCompletion ? getDeliveryRecordRef(orderId) : null;
+    // Only a fresh production tap overlaps the reads. Reconciliation and transaction retries check the live state first.
+    let freshProduction = !!deliveryRecordRef && !req.recoverySession && req.expectedStage === 'PRODUCTION_WAITING'
+      && !req.order?.productionCompleted && !req.order?.productionCompletedAt;
     return runTransaction(db, async(transaction) => {
       const liveRef = getLiveOrderRef(orderId);
-      const liveSnap = await transaction.get(liveRef);
+      let liveSnap, deliveryRead;
+      if(freshProduction){
+        freshProduction = false;
+        const [live, delivery] = await Promise.allSettled([transaction.get(liveRef), transaction.get(deliveryRecordRef)]);
+        // Even a concurrent terminal result must not hide a failed read from the quota guard.
+        for(const read of [live, delivery]){
+          if(read.status === 'rejected' && markFirestoreQuotaExceeded(read.reason, 'delivery-production-read')){
+            throw Object.assign(new Error('resource-exhausted'), { code:'resource-exhausted', cause:read.reason });
+          }
+        }
+        if(live.status === 'rejected') throw live.reason;
+        liveSnap = live.value;
+        deliveryRead = delivery;
+      }else{
+        liveSnap = await transaction.get(liveRef);
+      }
       if(req.recoverySession && req.recoverySession !== getCancelledFollowupSessionKey()) return { status:'pending' };
       if(req.recoverySession && !liveSnap.exists()) return { status:'missing-live', needsCheck:true };
       const requestOrder = req.order && typeof req.order === 'object' ? { ...req.order, id:orderId } : null;
@@ -60208,7 +60373,6 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       const currentStage = getFallbackLiveOrderWorkStage(liveOrder, liveData);
       const currentRank = getLiveOrderStageRank(currentStage);
       const targetRank = getLiveOrderStageRank(targetStage);
-      const recordsDeliveryProductionCompletion = req.productionCompleted === true && targetStage === 'DELIVERY_WAITING';
       const hasDeliveryProductionCompletion = !!(
         liveOrder.productionCompleted === true || liveOrder.productionCompletedAt ||
         liveData.productionCompleted === true || liveData.productionCompletedAt
@@ -60225,8 +60389,9 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       if(currentRank < targetRank && storedStage && expectedStage && currentStage !== expectedStage){
         return { ok:false, status:'stage-mismatch', needsCheck:true, orderId, order:liveOrder };
       }
-      const deliveryRecordRef = recordsDeliveryProductionCompletion ? getDeliveryRecordRef(orderId) : null;
-      const deliveryRecordSnapshot = deliveryRecordRef ? await transaction.get(deliveryRecordRef) : null;
+      // A competing terminal state wins above. Otherwise a successful delivery read is mandatory before any write.
+      if(deliveryRead?.status === 'rejected') throw deliveryRead.reason;
+      const deliveryRecordSnapshot = deliveryRead ? deliveryRead.value : deliveryRecordRef ? await transaction.get(deliveryRecordRef) : null;
       const now = new Date().toISOString();
       const productionCompletionFields = recordsDeliveryProductionCompletion ? {
         productionCompleted:true,
@@ -67876,6 +68041,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       try{
         const snapshot = await getDocFromServer(doc(liveOrderCollectionRef, String(docId || '')));
         if(typeof isCurrentQuery === 'function' && !isCurrentQuery()) return false;
+        if(!snapshot.metadata || snapshot.metadata.fromCache !== false || snapshot.metadata.hasPendingWrites !== false) return false;
         if(!snapshot.exists()){
           if(window.OrderModule && typeof window.OrderModule.hideCurrentDayLiveOrderId === 'function'){
             window.OrderModule.hideCurrentDayLiveOrderId(businessDate, id);
@@ -68005,6 +68171,30 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
         let snapshotApplication = Promise.resolve();
         const latestOrderLifecycles = new Map();
         const appliedLiveOrderSignatures = new Map();
+        // Include individually confirmed rows even if another document still has pending writes.
+        const verifiedOpenOrderIds = new Set();
+        let removalReplayPending = false;
+        // Keep failed checks within this query generation, independent of the latest membership.
+        const unresolvedRemovals = new Set();
+        const verifyRemoval = (docId, id, lifecycle, data) => {
+          if(lifecycle.removalCheck) return;
+          const stillCurrent = () => restoreProof.isCurrent() && !isScopedRealtimeGuardBlocked()
+            && latestOrderLifecycles.get(id) === lifecycle
+            && window.HaetsalOrderLiveQueue && typeof window.HaetsalOrderLiveQueue.canApplyLifecycleResult === 'function'
+            && window.HaetsalOrderLiveQueue.canApplyLifecycleResult(data);
+          unresolvedRemovals.add(id);
+          if(!stillCurrent()) return;
+          lifecycle.removalCheck = 'pending';
+          lifecycle.removalAttempts = (lifecycle.removalAttempts || 0) + 1;
+          resolveAmbiguousRemovedLiveOrderDocument(docId, id, businessDate, stillCurrent).then(verified => {
+            if(latestOrderLifecycles.get(id) !== lifecycle) return;
+            lifecycle.removalCheck = verified ? 'verified' : '';
+            if(verified){
+              unresolvedRemovals.delete(id);
+              verifiedOpenOrderIds.delete(id);
+            }
+          });
+        };
         let liveOrderApplicationSequence = 0;
         if(window.OrderModule && typeof window.OrderModule.setCurrentDayLiveOrderAuthority === 'function'){
           window.OrderModule.setCurrentDayLiveOrderAuthority(businessDate, [], false, { resetScope:true });
@@ -68063,7 +68253,8 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
           const changedLiveOrders = [];
           const changedOrderSignatures = new Map();
           const remoteLifecycleRows = [];
-          const changes = isInitialSnapshot || replayServerSnapshot
+          const replaying = isInitialSnapshot || replayServerSnapshot;
+          const changes = replaying
             ? [...snapshot.docs.map(doc => ({ type:'added', doc })), ...snapshot.docChanges().filter(change => change.type === 'removed')]
             : snapshot.docChanges();
           replayServerSnapshot = verifiedRowsOnly;
@@ -68081,6 +68272,9 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
             const writeSignature = getLiveOrderDocumentWriteSignature(payload.data);
             if(belongsToCurrentDate && orderId && change.doc.metadata
               && change.doc.metadata.fromCache === false && change.doc.metadata.hasPendingWrites === false){
+              unresolvedRemovals.delete(orderId);
+              if(isClosedLiveOrderPayload(payload.data)) verifiedOpenOrderIds.delete(orderId);
+              else verifiedOpenOrderIds.add(orderId);
               latestOrderLifecycles.set(orderId, {
                 productionCycle:changeOrder.productionCycle,
                 statusRevision:changeOrder.statusRevision,
@@ -68093,12 +68287,10 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
             if(change.type === 'removed'){
               if(!isClosedLiveOrderPayload(payload.data)){
                 if(!compatibilityMode || belongsToCurrentDate){
-                  resolveAmbiguousRemovedLiveOrderDocument(change.doc.id, orderId, businessDate, () =>
-                    restoreProof.isCurrent()
-                    && latestOrderLifecycles.get(orderId) && latestOrderLifecycles.get(orderId).sequence === currentSnapshotSequence
-                    && window.HaetsalOrderLiveQueue && typeof window.HaetsalOrderLiveQueue.canApplyLifecycleResult === 'function'
-                    && window.HaetsalOrderLiveQueue.canApplyLifecycleResult(payload.data)
-                    && (!scopeInstance || scopedRealtimeSubscriptions.get('live-order-query') === scopeInstance));
+                  const lifecycle = latestOrderLifecycles.get(orderId);
+                  if(lifecycle && lifecycle.sequence === currentSnapshotSequence){
+                    verifyRemoval(change.doc.id, orderId, lifecycle, payload.data);
+                  }
                 }
                 return;
               }
@@ -68133,6 +68325,26 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
           const serverAuthorityComplete = snapshotMetadata.fromCache === false
             && snapshotMetadata.hasPendingWrites === false
             && snapshot.size < LIVE_OPEN_ORDER_QUERY_LIMIT;
+          // Firestore may report a removal only on a cache snapshot while a local write is pending.
+          // A full server replay can prove absence, but only the individual document proves the outcome.
+          if(!serverAuthorityComplete && replaying) removalReplayPending = true;
+          if(serverAuthorityComplete && snapshotIsHealthy){
+            const verifyMembership = replaying || removalReplayPending;
+            removalReplayPending = false;
+            if(verifyMembership || unresolvedRemovals.size){
+              const candidates = verifyMembership ? verifiedOpenOrderIds : unresolvedRemovals;
+              for(const id of candidates){
+                if(presentOrderIds.has(id)) continue;
+                const prior = latestOrderLifecycles.get(id);
+                if(!prior || prior.closed || prior.sequence === currentSnapshotSequence) continue;
+                // Permit two retries on fresh server updates, then wait for an authoritative replay.
+                if(!verifyMembership && prior.removalAttempts >= 3) continue;
+                verifyRemoval(makeLiveOrderDocId(id), id, prior, {
+                  id, productionCycle:prior.productionCycle, statusRevision:prior.statusRevision
+                });
+              }
+            }
+          }
           // Preserve ACK reconciliation; skip only rows applied after this callback began.
           const getUnappliedOrders = values => values.filter(value => {
             const orderId = String((value.order || value).id || value.orderId || '').trim();
@@ -68148,11 +68360,23 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
               if(changedOrderSignatures.has(orderId)) appliedLiveOrderSignatures.set(orderId, { signature:changedOrderSignatures.get(orderId), sequence });
             });
           };
-          const statisticsOrders = values => values.map(value => {
-            const id = String((value.order || value).id || value.orderId || "");
-            const change = changes.find(change => change && change.doc && change.doc.id === makeLiveOrderDocId(id));
-            return change ? getOfficialLiveOrderFromData(change.doc.data()) : null;
-          }).filter(Boolean);
+          // Guard callbacks can deliver rows individually before the final batch. Index once per snapshot.
+          let changeByDocId;
+          const statisticsOrders = values => {
+            if(!values.length) return [];
+            if(!changeByDocId){
+              changeByDocId = new Map();
+              for(const change of changes){
+                const doc = change && change.doc;
+                if(doc && !changeByDocId.has(doc.id)) changeByDocId.set(doc.id, doc);
+              }
+            }
+            return values.map(value => {
+              const id = String((value.order || value).id || value.orderId || "");
+              const doc = changeByDocId.get(makeLiveOrderDocId(id));
+              return doc ? getOfficialLiveOrderFromData(doc.data()) : null;
+            }).filter(Boolean);
+          };
           const finishSnapshot = verifiedOrders => {
             restoreProof.retryableVerification = retryableVerification;
             let authorityChanged = false;
@@ -68737,9 +68961,12 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
         exhausted:false,
         lastErrorCode
       };
+      const fastLiveRetry = normalizedKey === 'live-order-query' && attempt === 1
+        && owner && owner.status === 'healthy' && owner.authGeneration === operatorAuthGeneration
+        && !owner.guardUnverified && !owner.transportUnconfirmed;
       retryState.timer = setTimeout(function(){
         const current = scopedRealtimeRetryStates.get(normalizedKey);
-        if(!current || current.generation !== generation) return;
+        if(current !== retryState || current.generation !== generation) return;
         current.timer = null;
         if(!isScopedRealtimeRecoveryAllowed()){
           current.ready = false;
@@ -68751,7 +68978,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
         current.waiting = false;
         scopedRealtimeRetryStates.set(normalizedKey, current);
         syncScopedRealtimeSubscriptions();
-      }, getScopedRealtimeRetryDelayMs(attempt));
+      }, fastLiveRetry ? 200 + Math.round(Math.random() * 100) : getScopedRealtimeRetryDelayMs(attempt));
       scopedRealtimeRetryStates.set(normalizedKey, retryState);
       return true;
     }
