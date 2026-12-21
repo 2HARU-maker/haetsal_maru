@@ -15,7 +15,13 @@ getOrderFromLiveDocument:v=>v.order||v,getOrderById:id=>state.get(id),normalizeO
 receiveOrderLiveDocuments:(rows,label,options)=>{if(rows.length)batchSizes.push(rows.length);for(const v of rows){const o=v.order||v;state.set(o.id,o);applied.push({id:o.id,stage:o.workStage});}return {count:rows.length};}};
 const module={state:{appRole:'ADMIN'},isOrderForBusinessDate:()=>true,setCurrentDayLiveOrderAuthority:(_d,ids,complete,opts)=>{authority.push({ids,complete,status:opts.status});return false;},finishCurrentDayLiveOrderSnapshot:rows=>c.receiveOrderLiveDocuments(rows)};
 c.getLiveOrderDocumentWriteSignature=JSON.stringify;c.window={OrderModule:module,HaetsalOrderLiveQueue:{receiveLiveOrderDocs:c.receiveOrderLiveDocuments,prepareRemoteLifecycleScroll(){}}};vm.createContext(c);vm.runInContext(['canApplyOrderLifecycleResult','receiveSupersededOrderLiveDocuments','filterIncomingOrdersByCloudGuards'].map(fn).join('\n'),c);c.window.HaetsalOrderLiveQueue.receiveSupersededLiveOrderDocs=c.receiveSupersededOrderLiveDocuments;
-const start=source.indexOf('        const receiveSnapshot = (snapshot, fromConfirmation = false, receiptSequence) => {'),end=source.indexOf('        const receiveError = error => {',start);assert(start>0&&end>start);vm.runInContext(source.slice(start,end)+'\nthis.receive=receiveSnapshot;',c);
+const start=source.indexOf('        const receiveSnapshot = (snapshot, fromConfirmation = false, receiptSequence) => {'),end=source.indexOf('        const receiveError = error => {',start);assert(start>0&&end>start);
+// Include the real per-query replay state when present. Older baselines have no such declarations.
+const replayStart=source.lastIndexOf('        const verifiedOpenOrderIds = new Set();',start);
+const replayEnd=source.indexOf('        let liveOrderApplicationSequence =',replayStart);
+const replayScope=replayStart<0?'':source.slice(replayStart,replayEnd);
+if(replayStart>=0)assert(replayEnd>replayStart&&replayEnd<start);
+vm.runInContext(replayScope+source.slice(start,end)+'\nthis.receive=receiveSnapshot;',c);
 function snapshot(rows,metadata={fromCache:false,hasPendingWrites:false}){const docs=rows.map(o=>({id:'live_order_'+o.id,metadata:{...metadata},data:()=>({data:{order:o}})}));return {docs,size:docs.length,metadata,docChanges:()=>docs.map(doc=>({type:'modified',doc}))};}
 const row=(id,workStage='DELIVERY_WAITING',revision=2,statusRevision=1)=>({id,status:workStage==='DONE'?'PICKUP_DONE':'PENDING',workStage,productionCycle:1,statusRevision,stageRevision:revision});
 return {c,state,applied,batchSizes,authority,pending,retains,scope,subs,row,snapshot,receive:rows=>c.receive(snapshot(rows)),owner:value=>{owns=value;}};}
@@ -33,5 +39,81 @@ Object.assign(c.state.orders[0],{productionCycle:2,statusRevision:3,stageRevisio
 async function lateContentResult(){if(baseline)return;const h=pipeline(),c=h.c,slow=deferred(),transaction=deferred(),original={...h.row('old','MEASURE_WAITING',1),quantity:1,editedAt:'2026-12-08T01:00:00.000Z',orderEditOperationId:'edit-A',statusUpdatedAt:'2026-12-08T01:00:00.000Z'};c.state={orders:[original],users:[],logs:[]};Object.assign(c,{getOrderById:id=>c.state.orders.find(o=>o.id===id),safeJsonClone:x=>JSON.parse(JSON.stringify(x)),getNormalizedOrderStatus:o=>o.status||'PENDING',isOrderClosedStatus:o=>o.status==='PICKUP_DONE',getOrderWorkStage:o=>o.workStage,persistOrderLocalSafetyPayloads(){},markImportantFullBackupPending(){},isDetachedCarryoverOrder:()=>false,shouldRejectOpenOrderByClosedLiveGuard:()=>false,getOrderStatusTimeValue:o=>Date.parse(o.statusUpdatedAt||''),getTimestampMs:x=>Date.parse(x)||0,orderTimestamp:()=>0,stageRecoveryWaiters:new Map(),productionCompletionInteractionBusyOrderIds:new Set(),observeTabletRuntime(){},getProductionCompletionFeedbackKey:()=>'',refreshProductionCompletionFeedback:()=>true,requestOrderLifecycleRender(){},normalizeOrderWorkStage:x=>x,beginOrderLifecycleScrollPreservation(){},enqueueOrderStageTransitionRequest(){},getCurrentActorLabel:()=>'synthetic',removeOrderStageTransitionRequest(){},saveData(){},showMessage(){},createOrderSubmissionError:m=>Error(m),saveOrderLifecycleAttemptSafely:async()=>{},clearOrderLifecycleScrollPreservation(){}});c.window.HaetsalLiveOrderDocs={updateStage:()=>transaction.promise};
 vm.runInContext(['getOrderLiveQueueTimestamp','applyOrderStageTransactionToState','mergeOrderLiveDocumentIntoState','isProductionCompletionInteractionBusy','beginProductionCompletionInteraction','endProductionCompletionInteraction','handleOrderStageTransition','handleMeasureCompleteOrder'].map(fn).join('\n'),c);c.receiveOrderLiveDocuments=rows=>{rows.forEach(o=>c.mergeOrderLiveDocumentIntoState(o));return {count:rows.length};};c.window.HaetsalOrderLiveQueue.receiveLiveOrderDocs=c.receiveOrderLiveDocuments;h.pending.set('new',slow);
 const old={...original,workStage:'PRODUCTION_WAITING',stageRevision:2},latest={...old,quantity:2,editedAt:'2026-12-08T01:02:00.000Z',orderEditOperationId:'edit-B'},other=h.row('new','PRODUCTION_WAITING',1),action=c.handleMeasureCompleteOrder('old'),first=h.receive([old,other]);await flush();const second=h.receive([latest,other]);await flush();assert.equal(c.getOrderById('old').quantity,2);assert.equal(c.getOrderLiveQueueTimestamp(old),c.getOrderLiveQueueTimestamp(latest));transaction.resolve({ok:true,status:'stage-updated',order:old});await action;assert.equal(c.getOrderById('old').quantity,2);slow.resolve(true);await Promise.all([first,second]);assert.equal(c.getOrderById('old').quantity,2);assert.equal(c.getOrderById('old').orderEditOperationId,'edit-B');pass('newer content survives an old stage ACK and an older snapshot with identical lifecycle timestamps');}
+async function removalReplay(){
+  if(baseline)return;
+  const h=pipeline(),c=h.c,checks=[];
+  c.window.HaetsalOrderLiveQueue.canApplyLifecycleResult=c.canApplyOrderLifecycleResult;
+  c.resolveAmbiguousRemovedLiveOrderDocument=(docId,id,date,valid)=>{
+    assert.equal(id,'old');
+    const read=deferred();
+    checks.push({read,valid});
+    return read.promise;
+  };
+  const replay=async()=>{
+    await c.receive(h.snapshot([],{fromCache:true,hasPendingWrites:false}));
+    await h.receive([]);
+    await flush();
+  };
+  await h.receive([h.row('old')]);
+  await replay();
+  await replay();
+  assert.equal(checks.length,1);
+  checks[0].read.resolve(false);
+  await flush();
+  await h.receive([]);
+  assert.equal(checks.length,2);
+  checks[1].read.resolve(false);
+  await flush();
+  await h.receive([]);
+  assert.equal(checks.length,3);
+  checks[2].read.resolve(false);
+  await flush();
+  await h.receive([]);
+  assert.equal(checks.length,3);
+  await replay();
+  assert.equal(checks.length,4);
+  checks[3].read.resolve(true);
+  await flush();
+  await replay();
+  assert.equal(checks.length,4);
+  await h.receive([h.row('old','PRODUCTION_WAITING',3,2)]);
+  assert.equal(checks[3].valid(),false);
+  const mixed=pipeline(),v=mixed.c,seen=[];
+  v.window.HaetsalOrderLiveQueue.canApplyLifecycleResult=v.canApplyOrderLifecycleResult;
+  v.resolveAmbiguousRemovedLiveOrderDocument=async(_doc,id)=>{seen.push(id);return true;};
+  const sample=mixed.snapshot([mixed.row('old'),mixed.row('other')],{fromCache:false,hasPendingWrites:true});
+  sample.docs[0].metadata.hasPendingWrites=false;
+  await v.receive(sample);
+  await v.receive(mixed.snapshot([],{fromCache:true,hasPendingWrites:false}));
+  await mixed.receive([]);
+  await flush();
+  assert.deepEqual(seen,['old']);
+  pass('cache-only removal of an individually confirmed row is verified without trusting another pending row');
+  const capped=pipeline(),pipe=capped.c,reads=[];
+  pipe.window.HaetsalOrderLiveQueue.canApplyLifecycleResult=pipe.canApplyOrderLifecycleResult;
+  pipe.resolveAmbiguousRemovedLiveOrderDocument=async(_doc,id)=>{reads.push(id);return true;};
+  await capped.receive([capped.row('old')]);
+  await pipe.receive(capped.snapshot([],{fromCache:true,hasPendingWrites:false}));
+  const limited=capped.snapshot([]);
+  limited.size=pipe.LIVE_OPEN_ORDER_QUERY_LIMIT;
+  await pipe.receive(limited);
+  assert.deepEqual(reads,[]);
+  await capped.receive([]);
+  await flush();
+  assert.deepEqual(reads,['old']);
+  pass('a capped replay defers absence checks until the next complete server snapshot');
+  const hidden=[],ctx={window:{OrderModule:{hideCurrentDayLiveOrderId:(_day,id)=>hidden.push(id)}},
+    getOrderStatisticsScope:()=>null,doc:()=>null,liveOrderCollectionRef:null};
+  vm.createContext(ctx);
+  vm.runInContext(fn('resolveAmbiguousRemovedLiveOrderDocument'),ctx);
+  for(const metadata of [undefined,{fromCache:true,hasPendingWrites:false},{fromCache:false,hasPendingWrites:true},{fromCache:false,hasPendingWrites:false}]){
+    const confirmed=metadata?.fromCache===false&&metadata?.hasPendingWrites===false;
+    ctx.getDocFromServer=async()=>({metadata,exists:()=>false});
+    assert.equal(await ctx.resolveAmbiguousRemovedLiveOrderDocument('live_order_old','old','day',()=>true),confirmed);
+  }
+  assert.deepEqual(hidden,['old']);
+  pass('only confirmed server absence can hide an order');
+  pass('failed removal verification retries on replay, with no duplicate read while pending or after success');
+}
 const timeout=setTimeout(()=>{throw Error('Source regression did not settle');},10000);
-(async()=>{await measure();await mixed();await safety();await verifiedRowDuringPendingWrite();await lateStageResult();await lateContentResult();console.log(JSON.stringify({scope:'actual source functions with synthetic dependencies; not SDK/device evidence',baseline,tests:results.length,results},null,2));})().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>clearTimeout(timeout));
+(async()=>{await measure();await mixed();await safety();await removalReplay();await verifiedRowDuringPendingWrite();await lateStageResult();await lateContentResult();console.log(JSON.stringify({scope:'actual source functions with synthetic dependencies; not SDK/device evidence',baseline,tests:results.length,results},null,2));})().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>clearTimeout(timeout));
