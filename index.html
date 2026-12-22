@@ -11520,7 +11520,7 @@ window.HaetsalViewRestore = (function(){
   #order-screen .w3-form .order-items-wrap:has(.is-collapsed) .order-item-card:has(.w3-browse){grid-column:1;grid-row:1/span 50;container-type:inline-size}
   #order-screen .w3-form .order-item-card.is-collapsed {container-type:inline-size}
   #order-screen .w3-form .order-items-wrap:not(:has(.is-collapsed)) .winter-menu-board {
-    display:grid!important; grid-template-columns:repeat(2,minmax(0,1fr));column-gap:3%;align-content:start;
+    display:grid!important; grid-template-columns:repeat(auto-fit,minmax(min(100%,max(16rem,48%)),1fr));column-gap:3%;align-content:start;
   }
   #order-screen .winter-menu-board>:not(.w3-cat,.w3-dish){grid-column:1/-1}
   #order-screen .w3-screen .w3-cat {min-height:68px;gap:14px;padding:8px 12px;font-size:1.17rem}
@@ -11535,18 +11535,23 @@ window.HaetsalViewRestore = (function(){
 }
 </style>
 <style id="winter-order-layout">
-#order-screen .w3-form .w3-checkout,.w3-form .drink-label{display:contents}
-#order-screen .w3-form :is(.desk-cart,.drink-picture){display:none}
-#order-screen .w3-form .drink-picture{pointer-events:none;flex:none}
-#order-screen .w3-form .drink-picture svg{stroke:#27493c;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;fill:none}
-/* The text has first claim on the original button width. No added row height. */
-@media (max-width:699px) {
-  #order-screen .w3-form .drink-label{display:flex;width:100%;align-items:center}
-  #order-screen .w3-form .drink-label>span:last-child{flex:none;width:max-content;max-width:100%;min-width:0}
-  #order-screen .w3-form .drink-label .drink-picture{display:flex;align-items:center;height:0;min-width:0;flex:0 1 36px;container-type:inline-size}
-  #order-screen .w3-form .drink-picture svg{width:min(30px,88%);height:30px}
-  @container (max-width:24px){#order-screen .w3-form .drink-picture svg{display:none}}
+#order-screen .w3-form .w3-checkout{display:contents}
+#order-screen .w3-form .desk-cart{display:none}
+/* Keep artwork and menu names together at every input mode and viewport. */
+#order-screen .w3-form .w3-browse .w3-dish .order-menu-suggestion-btn,
+#order-screen .w3-form .w3-browse .w3-quick .order-menu-suggestion-btn{
+  font-size:max(18px,1.125rem)!important;overflow-wrap:anywhere;white-space:normal;
 }
+#order-screen .w3-form .w3-browse .w3-dish{min-width:0}
+#order-screen .w3-form .w3-drink-title .w3-back-groups{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+@container (max-width:18rem){
+  #order-screen .w3-form .w3-browse .w3-drink-title{display:flex;flex-wrap:wrap;overflow-wrap:anywhere}
+  #order-screen .w3-form .w3-drink-title small{flex-basis:100%;text-align:center}
+}
+#order-screen .w3-form .drink-label{display:flex;align-items:center;width:100%;gap:8px}
+#order-screen .w3-form .drink-label>span:last-child{min-width:0;flex:1 1 auto}
+#order-screen .w3-form .drink-picture{display:grid;place-items:center;flex:0 0 36px;height:36px;pointer-events:none}
+#order-screen .w3-form .drink-picture svg{display:block;width:34px;height:34px;stroke:#27493c;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;fill:none}
 
 @media (min-width:68em) and (hover:hover) and (pointer:fine) {
   #order-screen .w3-screen.w3-form{max-width:1720px}
@@ -11574,14 +11579,12 @@ window.HaetsalViewRestore = (function(){
   #order-screen .w3-form .w3-order-title h2{font-size:1.5rem}
   #order-screen .w3-form .order-items-wrap:has(.w3-browse){display:block!important}
   #order-screen .w3-form .order-form-section .order-items-wrap .winter-menu-board{
-    display:grid!important;grid-template-columns:repeat(auto-fill,minmax(min(100%,215px),1fr));gap:12px;align-content:start}
+    display:grid!important;grid-template-columns:repeat(auto-fill,minmax(min(100%,16rem),1fr));gap:12px;align-content:start}
   #order-screen .w3-form .w3-browse :is(.w3-cat,.w3-dish){min-height:78px;min-width:0;border:1px solid #dad9cb;border-radius:13px;background:#fffdf8}
   #order-screen .w3-form .w3-browse :is(.w3-cat,.w3-dish):is(:hover,:focus-within){background:#edf5eb;border-color:#648870}
   #order-screen .w3-form .w3-browse .w3-dish{gap:0}
-  #order-screen .w3-form .w3-browse .w3-dish .order-menu-suggestion-btn{font-size:1.0625rem!important;font-weight:550!important;min-width:0;padding:10px 0 10px 12px!important;overflow-wrap:anywhere}
-  #order-screen .w3-form .drink-label{display:flex;align-items:center;gap:10px}
-  #order-screen .w3-form .drink-label>span:last-child{min-width:0}
-  #order-screen .w3-form .drink-label .drink-picture{display:grid;place-items:center;width:48px;height:48px;border-radius:50%;background:#f5f2e8}
+  #order-screen .w3-form .w3-browse .w3-dish .order-menu-suggestion-btn{font-weight:550!important;min-width:0;padding:10px 0 10px 12px!important}
+  #order-screen .w3-form .drink-label .drink-picture{flex-basis:48px;height:48px;border-radius:50%;background:#f5f2e8}
   #order-screen .w3-form .drink-picture svg{width:40px;height:40px}
   #order-screen .w3-form .w3-browse .w3-dish .w3-star{font-size:1.38rem!important}
   #order-screen .w3-form .w3-browse .w3-drink-title{margin:0;border-color:#aebcae}
@@ -12313,8 +12316,8 @@ window.HaetsalFullscreen = (function(){
 </script>
 <script>
 window.HaetsalRuntimeGuard = (function(){
-  const APP_BUILD_NUMBER = 202612221920;
-  const APP_BUILD_LABEL = '20261222_1920';
+  const APP_BUILD_NUMBER = 202612222026;
+  const APP_BUILD_LABEL = '20261222_2026';
   const WRITE_SCHEMA_VERSION = 5;
   const IDLE_LIMIT_MS = 3 * 60 * 60 * 1000;
   const realtimeUnsubscribers = new Set();
@@ -14871,7 +14874,11 @@ window.HaetsalSharedStore = (function(){
       const adding=app.querySelector('[data-action="add-order-item"]');
       const browsing=state.orderItems.some((item,i)=>!isOrderItemMenuSelectionValid(item)||getWinterPicker(i).open);
       if(adding)adding.hidden=browsing;
-      const search=app.querySelector('.w3-searchMode');if(search)search.hidden=!browsing;
+      const search=app.querySelector('.w3-searchMode');
+      if(search){
+        search.hidden=!browsing;
+        search.setAttribute('aria-expanded',String(getWinterPicker(Number(search.dataset.index||0)).search));
+      }
       const footer=app.querySelector('.w3-order-footer');
       if(footer)footer.hidden=browsing;
       syncOrderCategories();
@@ -15190,8 +15197,8 @@ window.HaetsalSharedStore = (function(){
       refreshDrinkDraft(index);
       focusOrderEditor(index);
     }
-    function renderWinterMenuRow(item,index,favorites,picture=false){
-      const thumb=picture?winterMenuPicture(item.name):'';
+    function renderWinterMenuRow(item,index,favorites){
+      const thumb=winterMenuPicture(item.name);
       const name=String(item.name||''),sold=getMenuStatusValue(item)!=='ACTIVE',starred=favorites.includes(name);
       return `<div class="w3-dish winter-menu-row"><button type="button" class="order-menu-suggestion-btn ${sold?'soldout':''}" ${getOrderMenuSuggestionDirectAttrs()} data-action="${sold?'select-soldout-order-menu':'select-order-menu'}" data-index="${index}" data-menu-name="${escapeHtml(name)}">${thumb?'<span class="drink-label">'+thumb:''}<span>${escapeHtml(winterMenuDisplayName(name))}${sold?' <small>품절</small>':''}</span>${thumb?'</span>':''}</button><button type="button" class="w3-star winter-star" data-action="winter-favorite" data-index="${index}" data-menu-name="${escapeHtml(name)}" aria-label="${escapeHtml(winterMenuDisplayName(name))} 즐겨찾기 ${starred?'해제':'추가'}" aria-pressed="${starred}">${starred?'★':'☆'}</button></div>`;
     }
@@ -15230,7 +15237,7 @@ window.HaetsalSharedStore = (function(){
       const categoryButtons=group?'':orderCategoryButtons(index,rows,group);
       if(group){
         const menus=rows.filter(item=>normalizeMenuGroup(item.group)===group);
-        return warning+`<div class="w3-drink-title"><button type="button" class="w3-back-groups" data-action="winter-group" data-index="${index}" data-group="${escapeHtml(group)}">${winterIcon('next')}카테고리</button><h3>${escapeHtml(group)}</h3><small>음료를 선택하세요</small></div>`+(menus.length?menus.map(item=>renderWinterMenuRow(item,index,favorites,!picker.search)).join(''):'<p class="w3-subtle">판매 가능한 메뉴가 없습니다.</p>');
+        return warning+`<div class="w3-drink-title"><button type="button" class="w3-back-groups" data-action="winter-group" data-index="${index}" data-group="${escapeHtml(group)}">${winterIcon('next')}카테고리</button><h3>${escapeHtml(group)}</h3><small>음료를 선택하세요</small></div>`+(menus.length?menus.map(item=>renderWinterMenuRow(item,index,favorites)).join(''):'<p class="w3-subtle">판매 가능한 메뉴가 없습니다.</p>');
       }
       return warning+`${starred.length?'<div class="w3-fav-title"><h3>즐겨찾기</h3></div>'+'<div class="w3-quick">'+starred.map(item=>`<button type="button" class="order-menu-suggestion-btn" ${getOrderMenuSuggestionDirectAttrs()} data-action="${getMenuStatusValue(item)==='ACTIVE'?'select-order-menu':'select-soldout-order-menu'}" data-index="${index}" data-menu-name="${escapeHtml(item.name)}">${winterIcon('goldStar')}${escapeHtml(winterMenuDisplayName(item.name))}${getMenuStatusValue(item)!=='ACTIVE'?' · 품절':''}</button>`).join('')+'</div>':''}<div class="w3-picker-top"><h3>카테고리 선택</h3><small>총 ${rows.filter(item=>getMenuStatusValue(item)==='ACTIVE').length}가지</small></div>${categoryButtons}<div class="w3-finish"><span class="w3-art w3-corner" aria-hidden="true"></span></div>`;
     }
@@ -15790,11 +15797,15 @@ window.HaetsalSharedStore = (function(){
         if(btn.closest('.desk-categories')){
           if(!desktopOrderLayout?.matches || !canChangeOrderRentDraft() || winterCupAssignmentBusy || winterCupRegistrationBusy || orderRentAssignmentInFlight)return;
           if(!getOrderMenuInputElement(index)){addDrinkToDraft(group);return;}
-          const picker=getWinterPicker(index);
-          if(picker.search){
-            picker.search=false;picker.query='';winterMenuView.set(key,group);
-            updateWinterOrderItemView(index);focusOrderEditor(index);return;
-          }
+        }
+        const picker=getWinterPicker(index);
+        if(picker.search){
+          picker.search=false;
+          picker.query='';
+          winterMenuView.set(key,group);
+          updateWinterOrderItemView(index);
+          focusOrderEditor(index);
+          return;
         }
         winterMenuView.set(key, winterMenuView.get(key) === group ? '' : group);
         const rail=app.querySelector('.desk-categories');
@@ -15816,7 +15827,7 @@ window.HaetsalSharedStore = (function(){
         await handleWinterCupAction(btn);return;
       }else if(action==='winter-register-cup'){chooseWinterCupConsent(btn);return;}
       const input = getOrderMenuInputElement(index);
-      updateOrderMenuSuggestions(index, isOrderItemMenuSelectionValid(state.orderItems[index]) ? '' : (input ? input.value : ''));
+      updateOrderMenuSuggestions(index, input?.value || '');
       const panel=app.querySelector('.order-menu-suggestion-list[data-index="'+index+'"]');
       const destination=desktopOrderLayout?.matches && action==='winter-group' && !panel?.querySelector('.w3-back-groups')
         ? app.querySelector('.desk-categories') : panel;
