@@ -12313,8 +12313,8 @@ window.HaetsalFullscreen = (function(){
 </script>
 <script>
 window.HaetsalRuntimeGuard = (function(){
-  const APP_BUILD_NUMBER = 202612220052;
-  const APP_BUILD_LABEL = '20261222_0052';
+  const APP_BUILD_NUMBER = 202612221920;
+  const APP_BUILD_LABEL = '20261222_1920';
   const WRITE_SCHEMA_VERSION = 5;
   const IDLE_LIMIT_MS = 3 * 60 * 60 * 1000;
   const realtimeUnsubscribers = new Set();
@@ -17790,7 +17790,7 @@ window.HaetsalSharedStore = (function(){
     function getCombinedHistoryForRender(userId){
       const snapshot = couponHistoryRenderSnapshot;
       if(snapshot && snapshot.userId === String(userId || '') && snapshot.matches()) return snapshot.rows;
-      return getCombinedHistory(userId, undefined, true);
+      return getCombinedHistory(userId, undefined, true, true);
     }
 
     function getCouponHistoryViewportScope(){
@@ -17830,14 +17830,14 @@ window.HaetsalSharedStore = (function(){
       });
       const rootTop = positions.some(position => position.top > 0 || position.anchor) && typeof root.getBoundingClientRect === 'function' ? root.getBoundingClientRect().top : null;
       const focus = active && modal.contains(active) && /^(BUTTON|INPUT|SELECT|TEXTAREA)$/.test(active.tagName)
-        ? { tag:active.tagName, attributes:['id','name','type','data-action','data-order-id','data-user-id','data-value'].map(name => [name, active.getAttribute(name)]) }
+        ? { tag:active.tagName, attributes:['id','name','type','data-action','data-order-id','data-user-id','data-value','data-journal-key'].map(name => [name, active.getAttribute(name)]) }
         : null;
       if(state.ocShowHistory && !state.ownHistoryDetailOrderId){
         const retainedRows = positions.filter(position => position.anchor && position.anchor.attribute === 'data-own-history-id').map(position => position.anchor);
         if(retainedRows.length){
           const order = state.currentView === 'ORDER_MAIN' ? null : getOrderById(state.currentOrderId);
           const userId = order ? order.userId : state.selectedUserId;
-          const history = getCombinedHistory(userId, undefined, true);
+          const history = getCombinedHistory(userId, undefined, true, true);
           historySnapshot = { userId:String(userId || ''), rows:history, matches:() => scope() === identity };
           const needed = Math.min(history.length, Math.max(...retainedRows.map(anchor => { const index = history.findIndex(item => getHistoryItemAnchorKey(item) === anchor.id); return index < 0 ? 0 : index + 1 + anchor.trailing; })));
           const focusedRow = active && modal.contains(active) && active.closest ? active.closest('[data-own-history-id]') : null;
@@ -17931,13 +17931,14 @@ window.HaetsalSharedStore = (function(){
       const append = paginated && opts.nextPage === true && !!previousLoadedAt;
       if(append && !previous.hasMore) return true;
       const cacheMs = opts.force ? ORDER_USER_COUPON_HISTORY_FORCE_CACHE_MS : ORDER_USER_COUPON_HISTORY_CACHE_MS;
-      if(previousLoadedAt && (paginated ? !opts.nextPage : Date.now() - previousLoadedAt < cacheMs)){
+      if(previousLoadedAt && (paginated ? !opts.force && !opts.nextPage && !previous.error && Date.now() - previousLoadedAt < cacheMs : Date.now() - previousLoadedAt < cacheMs)){
         if(opts.renderAfter){
           try{ renderCouponHistoryPreservingViewport(); }catch(error){ console.warn('쿠폰 전체 기록 캐시 화면 갱신 실패', error); }
         }
         return true;
       }
       const requestState = { ...previous, loading:true, loadedAt:previousLoadedAt, error:'', sessionKey, visit };
+      let partial = append && !!previous.partial;
       loadStates[targetUserId] = requestState;
       const isCurrentRequest = () => {
         if(!paginated) return true;
@@ -17946,6 +17947,7 @@ window.HaetsalSharedStore = (function(){
         return loadStates === state.userCouponHistoryPageStateByUserId && loadStates[targetUserId] === requestState && getSessionKey() + (visit ? ':self:' + visit.context : '') === sessionKey && activeUserId === targetUserId;
       };
       try{
+        if(paginated && opts.renderAfter && isCurrentRequest() && (previousLoadedAt || stored.error)) renderCouponHistoryPreservingViewport();
         const targetUser = getUserById(targetUserId);
         const targetUserName = String((targetUser && targetUser.name) || '').trim();
         const targetUserNameKey = normalizeCouponIdentityText(targetUserName);
@@ -17953,7 +17955,7 @@ window.HaetsalSharedStore = (function(){
         const cloud = getCouponEventCloudStore();
         const cloudPromise = paginated
           ? (cloud && typeof cloud.readPage === 'function'
-              ? cloud.readPage({ userId:targetUserId, cursor:append ? previous.nextCursor : null, reason:'user-coupon-history-page' })
+              ? cloud.readPage({ userId:targetUserId, cursor:append ? previous.nextCursor : null, serverOnly:true, reason:'user-coupon-history-page' })
               : Promise.reject(new Error('쿠폰 개별 기록 조회 모듈이 아직 준비되지 않았습니다.')))
           : (cloud && typeof cloud.readRecords === 'function'
               ? cloud.readRecords({ userId:targetUserId, reason:'user-coupon-history' })
@@ -17969,6 +17971,7 @@ window.HaetsalSharedStore = (function(){
           : Promise.resolve({ payloads:[] });
         const archivedLogsPromise = append ? Promise.resolve([]) : loadArchivedCouponLogs(ORDER_EMERGENCY_CLEANUP_MIN_DATE, getTodayString())
           .catch(error => {
+            partial = true;
             console.warn('사용자 쿠폰 기록용 월별 로그 불러오기 실패', error);
             return loadLocalArchivedCouponLogs(ORDER_EMERGENCY_CLEANUP_MIN_DATE, getTodayString());
           });
@@ -17979,11 +17982,13 @@ window.HaetsalSharedStore = (function(){
           identityCompletedPromise,
           archivedLogsPromise
         ]);
+        if(paginated && (!Array.isArray(cloudResult?.records) || cloudResult.hasMore && !cloudResult.nextCursor))
+          throw new Error('쿠폰 기록 조회 결과를 확인할 수 없습니다.');
         if(!isCurrentRequest()){
           if(loadStates[targetUserId] === requestState) loadStates[targetUserId] = { ...previous, loading:false };
           return false;
         }
-        const cloudRecords = mergeCouponHistoryRecords(paginated ? getUserCouponCloudRecords(targetUserId) : [], Array.isArray(cloudResult && cloudResult.records) ? cloudResult.records : [])
+        const cloudRecords = mergeCouponHistoryRecords(Array.isArray(cloudResult && cloudResult.records) ? cloudResult.records : [], paginated ? getUserCouponCloudRecords(targetUserId) : [])
           .filter(record => String(record.userId || '') === targetUserId);
         const archivedOrders = (Array.isArray(completedResult && completedResult.payloads) ? completedResult.payloads : [])
           .map(payload => normalizeArchivedCompletedPayloadToOrder(payload, '보관 완료문서'))
@@ -18028,21 +18033,31 @@ window.HaetsalSharedStore = (function(){
           scheduleCouponEventRetryFlush(ORDER_COUPON_EVENT_RETRY_DELAY_MS);
         }
 
+        // Keep usable rows from an incomplete page but never advance past a gap.
+        const incomplete = paginated && (!!cloudResult.partial || cloudResult.records.some(row =>
+          String(row?.userId || '') !== targetUserId || !normalizeCouponHistoryRecord(row)));
+        const covered = append ? Number(previous.covered || 0) : 0;
         loadStates[targetUserId] = {
-          loading:false, loadedAt:Date.now(), error:'', sessionKey,
-          ...(paginated ? { nextCursor:cloudResult.nextCursor, hasMore:cloudResult.hasMore === true } : {})
+          loading:false, loadedAt:Date.now(), error:incomplete ? 'incomplete-page' : '', sessionKey,
+          ...(paginated ? {
+            partial, failedAppend:incomplete && append,
+            covered:covered + (incomplete ? 0 : cloudResult.records.length),
+            nextCursor:incomplete ? (append ? previous.nextCursor : null) : cloudResult.nextCursor,
+            hasMore:incomplete || cloudResult.hasMore === true
+          } : {})
         };
         if(opts.renderAfter){
           try{ if(paginated) requestOrderScrollRestore(); renderCouponHistoryPreservingViewport(); }catch(error){ console.warn('쿠폰 전체 기록 불러오기 후 화면 갱신 실패', error); }
         }
-        return true;
+        return !incomplete;
       }catch(error){
         if(!isCurrentRequest()){
           if(loadStates[targetUserId] === requestState) loadStates[targetUserId] = { ...previous, loading:false };
           return false;
         }
         console.warn('사용자 쿠폰 전체 기록 불러오기 실패', error);
-        loadStates[targetUserId] = { ...previous, loading:false, loadedAt:previousLoadedAt, error:String(error && error.message || error || ''), sessionKey };
+        loadStates[targetUserId] = { ...previous, loading:false, loadedAt:previousLoadedAt, error:String(error && error.message || error || 'unknown'), failedAppend:append, sessionKey };
+        if(paginated && opts.renderAfter) renderCouponHistoryPreservingViewport();
         return false;
       }
     }
@@ -24129,6 +24144,11 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
     }
 
     function finishCurrentDayLiveOrderSnapshot(values, sourceLabel, options){
+      const pendingEdit = state.pendingOrderEdit;
+      if(pendingEdit && state.editOrderAwaitingConfirmation && Array.isArray(values)
+        && values.some(row => (row?.order || row)?.orderEditOperationId === pendingEdit.request.operationId)){
+        scheduleOrderEditCheck(0);
+      }
       const opts = options || {};
       const result = receiveOrderLiveDocuments(values, sourceLabel, {
         ...opts,
@@ -28973,6 +28993,8 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
       state.editOrderData = { quantity:1, cupType:'TUMBLER', deliveryType:'PICKUP', deliveryLocation:'', tumblerInfo:'', memo:'', items:[], editStartedByUser:false };
       state.editOrderInitialSnapshot = '';
       state.editOrderBaseVersion = { editedAt:'', statusRevision:1, stageRevision:1 };
+      clearPendingOrderEdit();
+      state.editOrderAwaitingConfirmation = false;
       state.editOrderOperationId = '';
       state.editOrderOperationStartedAt = '';
       state.editOrderSaveInFlight = false;
@@ -37147,6 +37169,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
     }
 
     function resetOrderEditRuntime(){
+      clearPendingOrderEdit();
       state.editingOrderId = null;
       state.editOrderActiveIndex = 0;
       state.editOrderData = { quantity:1, cupType:'TUMBLER', deliveryType:'PICKUP', deliveryLocation:'', tumblerInfo:'', memo:'', items:[], editStartedByUser:false };
@@ -37163,7 +37186,9 @@ body.mobile-tablet-device .pos-keyboard-btn{
 
     function closeOrderEditWithConfirmation(){
       if(state.editOrderSaveInFlight) return;
-      if(hasOrderEditUnsavedChanges() && !window.confirm('수정한 주문 내용을 저장하지 않고 닫을까요?')) return;
+      if(state.editOrderAwaitingConfirmation){
+        if(!window.confirm('저장 결과 확인을 중단하고 닫을까요? 이미 보낸 요청은 취소되지 않습니다. 다시 수정하기 전에 주문을 확인해주세요.')) return;
+      }else if(hasOrderEditUnsavedChanges() && !window.confirm('수정한 주문 내용을 저장하지 않고 닫을까요?')) return;
       resetOrderEditRuntime();
       render();
     }
@@ -37187,6 +37212,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
         showMessage('제작중일 수 있으므로 직접 수정내용을 전달해주세요.');
         return;
       }
+      clearPendingOrderEdit();
       state.editingOrderId = order.id;
       state.editOrderActiveIndex = 0;
       orderEditInputIsComposing = false;
@@ -37341,9 +37367,15 @@ body.mobile-tablet-device .pos-keyboard-btn{
       const personal = options.filter(option => option.kind === 'personal');
       const rentals = options.filter(option => option.kind !== 'personal');
       const preferredType = String((item && item.temp) || 'ICE').toUpperCase() === 'HOT' ? 'hot' : 'ice';
-      const preferred = rentals.filter(option => option.type === preferredType);
-      const others = rentals.filter(option => option.type !== preferredType);
-      return [...personal, ...preferred, ...others];
+      // Keep assigned rentals reachable for removal after changing a grouped drink's temperature.
+      const assigned = new Set();
+      if(Number(item?.quantity) > 1 && Array.isArray(item.unitChoices)){
+        for(const unit of item.unitChoices){
+          if(unit && unit.cupType === 'TUMBLER' && unit.assignedTumblerId) assigned.add(String(unit.assignedTumblerId));
+        }
+      }
+      const preferred = rentals.filter(option => option.type === preferredType || assigned.has(String(option.id)));
+      return [...personal, ...preferred];
     }
 
     function applyEditOrderItemTumblerAssignment(index, selectedId){
@@ -37354,6 +37386,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
       const options = getEditOrderTumblerOptions(order, item);
       const baseInfo = getOrderUserBaseTumblerInfo(order.userId);
       applyTumblerSelectionToItem(item, selectedId, options, baseInfo);
+      if(item.quantity === 1) item.unitChoices = [createOrderUnitChoiceFromItem(item)];
       state.editOrderData.tumblerInfo = item.assignedTumblerLabel || state.editOrderData.tumblerInfo;
     }
 
@@ -37368,6 +37401,8 @@ body.mobile-tablet-device .pos-keyboard-btn{
       item.assignedTumblerNumber = '';
       item.assignedTumblerKind = 'direct';
       item.assignedTumblerCustomInfo = clean;
+      item.tumblerInfo = clean;
+      if(item.quantity === 1) item.unitChoices = [createOrderUnitChoiceFromItem(item)];
       state.editOrderData.tumblerInfo = clean || state.editOrderData.tumblerInfo;
     }
 
@@ -37378,6 +37413,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
       const used = new Set();
       state.editOrderData.items.forEach((item, index) => {
         if(!item || item.cupType !== 'TUMBLER') return;
+        if(isRentalTumblerAssignment(item) && String(item.assignedTumblerType || '').toUpperCase() !== item.temp) return;
         if(String(item.assignedTumblerKind || '') === 'direct' && String(item.assignedTumblerLabel || '').trim()) return;
         const options = getEditOrderTumblerOptions(order, item);
         if(item.assignedTumblerId && options.some(option => String(option.id) === String(item.assignedTumblerId))){
@@ -37589,8 +37625,9 @@ body.mobile-tablet-device .pos-keyboard-btn{
         clearOrderItemTumblerAssignment(item);
         item.unitChoices = [createOrderUnitChoiceFromItem(item)];
       }else{
-        autoAssignEditOrderItemTumblers();
+        // Auto-assignment rebuilds editor items from the per-cup choices.
         item.unitChoices = [createOrderUnitChoiceFromItem(item)];
+        autoAssignEditOrderItemTumblers();
       }
     }
 
@@ -37855,7 +37892,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
     function saveOrderEditDiagnosticRecord(record){
       const cloud = window.HaetsalOrderEditDiagnosticsCloud;
       if(!(cloud && typeof cloud.saveRecord === 'function')) return Promise.resolve(null);
-      return cloud.saveRecord(record, { reason:'order-edit-diagnostic' }).catch(error => {
+      return Promise.resolve().then(() => cloud.saveRecord(record, { reason:'order-edit-diagnostic' })).catch(error => {
         console.warn('주문 수정 진단 기록 저장 실패', error);
         return null;
       });
@@ -37879,12 +37916,14 @@ body.mobile-tablet-device .pos-keyboard-btn{
       const code = String(error && error.code || '').toLowerCase();
       const message = String(error && error.message || error || '');
       const normalized = message.toLowerCase();
+      if(normalized.includes('order-edit-not-ready')) return '서버 연결을 확인하지 못해 수정 요청을 보내지 않았습니다. 연결된 후 다시 저장해주세요.';
+      if(normalized.includes('order-edit-tumbler-truth-temperature-mismatch')) return '음료 온도와 대여 텀블러 종류를 확인해주세요.';
       if(normalized.includes('order-edit-live-order-changed')) return '다른 화면에서 주문 내용이 먼저 변경되었습니다. 최신 주문을 확인한 뒤 다시 수정해주세요.';
       if(normalized.includes('order-edit-order-closed')) return '이미 완료되었거나 취소된 주문은 수정할 수 없습니다.';
       if(normalized.includes('order-edit-completion-in-progress')) return '완료 처리가 진행 중인 주문은 수정할 수 없습니다. 서버 반영 후 다시 확인해주세요.';
       if(normalized.includes('쿠폰 잔액 버전') || normalized.includes('coupon-version')) return '저장 직전에 쿠폰 잔액이 변경되었습니다. 최신 잔액을 확인한 뒤 다시 시도해주세요.';
       if(code.includes('permission-denied') || normalized.includes('permission')) return '주문 수정 권한을 확인하지 못했습니다. 적용된 Firestore 규칙을 확인해주세요.';
-      if(isOrderEditResultUnconfirmed(error)) return '주문 수정 결과를 아직 확인하지 못했습니다. 연결이 복구되면 원래 내용을 유지한 상태로 수정 저장을 다시 눌러 확인해주세요.';
+      if(isOrderEditResultUnconfirmed(error)) return '저장 결과가 미확정입니다. 연결이 복구되면 자동으로 확인합니다. 다시 시도해도 같은 요청을 사용합니다.';
       return '주문 수정 내용을 서버에 저장하지 못했습니다. 잠시 후 다시 시도해주세요.';
     }
 
@@ -37896,8 +37935,42 @@ body.mobile-tablet-device .pos-keyboard-btn{
         || message.includes('시간이 초과');
     }
 
+    function clearPendingOrderEdit(){
+      if(state.pendingOrderEdit) window.clearTimeout(state.pendingOrderEdit.timer);
+      state.pendingOrderEdit = null;
+    }
+
+    function currentOrderEditAttempt(attempt){
+      return !!attempt && state.pendingOrderEdit === attempt && state.editingOrderId === attempt.editor
+        && state.editOrderOperationId === attempt.request.operationId && state.appRole === attempt.role
+        && state.selectedUserId === attempt.selected && state.clientSessionId === attempt.session;
+    }
+
+    function scheduleOrderEditCheck(delay){
+      const attempt = state.pendingOrderEdit;
+      if(!currentOrderEditAttempt(attempt) || !state.editOrderAwaitingConfirmation
+        || attempt.blocked || attempt.checks >= 3) return;
+      if(attempt.checking || state.editOrderSaveInFlight){ attempt.checkRequested = true; return; }
+      window.clearTimeout(attempt.timer);
+      attempt.timer = window.setTimeout(() => {
+        if(currentOrderEditAttempt(attempt) && state.editOrderAwaitingConfirmation && !state.editOrderSaveInFlight
+          && !attempt.checking && window.navigator?.onLine !== false){
+          attempt.checks++;
+          runOrderEditAttempt(attempt,true);
+        }
+      },delay);
+    }
+    window.addEventListener('online', () => scheduleOrderEditCheck(250));
+    window.addEventListener('haetsal:idle-resume', () => scheduleOrderEditCheck(500));
+
     async function handleSaveOrderEdit(){
       if(state.editOrderSaveInFlight) return;
+      if(state.editOrderAwaitingConfirmation){
+        const attempt = state.pendingOrderEdit;
+        if(!currentOrderEditAttempt(attempt)) return;
+        if(attempt.checking){ showMessage('서버에서 수정 결과를 확인하고 있습니다.'); return; }
+        return runOrderEditAttempt(attempt,attempt.confirmed);
+      }
       const order = getOrderById(state.editingOrderId);
       if(!order){ showMessage('주문을 찾을 수 없습니다.'); return; }
       if(!isOrderOpenStatus(order)){
@@ -37919,6 +37992,19 @@ body.mobile-tablet-device .pos-keyboard-btn{
         showOrderEditValidation('검색 결과에서 판매 중인 메뉴를 선택해주세요.', 'menu', unconfirmedMenuIndex);
         return;
       }
+      // Validate each physical rental before identical drink rows are merged.
+      const rentalIds = new Set();
+      for(const [index, item] of state.editOrderData.items.entries()){
+        for(const unit of item.unitChoices){
+          if(unit.cupType !== 'TUMBLER' || !isRentalTumblerAssignment(unit)) continue;
+          const id = String(unit.assignedTumblerId || '').trim();
+          if(id && rentalIds.has(id)){
+            showOrderEditValidation('같은 대여 텀블러 번호가 여러 음료에 중복 선택되어 있습니다. 음료마다 다른 텀블러를 선택해주세요.', 'tumbler', index);
+            return;
+          }
+          if(id) rentalIds.add(id);
+        }
+      }
       const newItems = preserveOrderItems ? safeJsonClone(order.items) : normalizeOrderItemsForStorage(state.editOrderData.items);
       const usesNewCouponPolicy = Number(order.couponPolicyVersion || 0) >= ORDER_COUPON_POLICY_VERSION;
       if(!usesNewCouponPolicy && !preserveOrderItems){
@@ -37932,6 +38018,12 @@ body.mobile-tablet-device .pos-keyboard-btn{
       }
       const linkedRentCount = Array.isArray(order.rentOrderTumblers) ? order.rentOrderTumblers.length : 0;
       const editRentOrderIssue = getOrderTumblerAssignmentIssue(newItems, (order.tumblerRentOrder || order.rentOrderSource === 'TUMBLER_RENT_ORDER' || linkedRentCount > 0) ? linkedRentCount : 0);
+      const wrongCup = newItems.find(item => isRentalTumblerAssignment(item)
+        && String(item.assignedTumblerType || '').toUpperCase() !== String(item.temp || 'ICE').toUpperCase());
+      if(wrongCup){
+        showOrderEditValidation('음료 온도에 맞는 대여 텀블러를 선택해주세요.', 'tumbler', getEditOrderTumblerValidationIndex([wrongCup]));
+        return;
+      }
       if(editRentOrderIssue){
         const tumblerItemIndex = getEditOrderTumblerValidationIndex(newItems);
         showOrderEditValidation(editRentOrderIssue, 'tumbler', tumblerItemIndex);
@@ -38033,14 +38125,11 @@ body.mobile-tablet-device .pos-keyboard-btn{
         orderEditOperationId
       };
 
-      state.editOrderSaveInFlight = true;
-      clearOrderEditValidation();
-      render();
-      let confirmedEditResult = null;
-      try{
-        const result = await cloud.editOrder({
+      const attempt = {
+        request:{
           orderId:String(order.id || ''),
           operationId:orderEditOperationId,
+          editorRole:state.editOrderData.editStartedByUser ? 'CUSTOMER' : state.appRole,
           editedAt:orderEditTimestamp,
           editedBy:getCurrentActorLabel(),
           baseEditedAt:String(state.editOrderBaseVersion && state.editOrderBaseVersion.editedAt || ''),
@@ -38051,15 +38140,65 @@ body.mobile-tablet-device .pos-keyboard-btn{
           couponDelta,
           couponRecord:preparedEditCouponRecord,
           syncDelivery:oldDeliveryType === 'DELIVERY' || String(nextOrder.deliveryType || '').toUpperCase() === 'DELIVERY'
+        },
+        actor:cloud.editActor?.() || '',
+        editor:state.editingOrderId, selected:state.selectedUserId, session:state.clientSessionId, role:state.appRole,
+        orderEditDiagnosticBase, checks:0, confirmed:false, checking:false, blocked:false
+      };
+      state.pendingOrderEdit = attempt;
+      return runOrderEditAttempt(attempt,false);
+    }
+
+    async function runOrderEditAttempt(attempt, checkOnly){
+      if(!currentOrderEditAttempt(attempt) || attempt.checking || state.editOrderSaveInFlight) return;
+      const {request,orderEditDiagnosticBase} = attempt;
+      const {oldQty,newQty,diffQty,oldCouponCost,newCouponCost,diffCouponCost} = orderEditDiagnosticBase;
+      const orderEditOperationId = request.operationId;
+      const predictedNextCoupons = request.nextOrder.remainingCoupons;
+      const beforeEditCoupons = predictedNextCoupons - request.couponDelta;
+      const previousUnknown = state.editOrderAwaitingConfirmation;
+      window.clearTimeout(attempt.timer);
+      attempt.checking = checkOnly;
+      state.editOrderSaveInFlight = !checkOnly;
+      let submitted = false;
+      try{
+        if(!checkOnly){
+          clearOrderEditValidation();
+          render();
+        }
+        if(!currentOrderEditAttempt(attempt)) return;
+        if(attempt.actor && window.HaetsalLiveOrderDocs.editActor?.() !== attempt.actor) throw new Error('order-edit-not-ready');
+        submitted = true;
+        const result = await window.HaetsalLiveOrderDocs.editOrder({...request,checkOnly,
+          bindActor:uid => {
+            if(!currentOrderEditAttempt(attempt) || !uid || (attempt.actor && attempt.actor !== uid)) return false;
+            attempt.actor = uid;
+            return true;
+          },
+          stillCurrent:() => currentOrderEditAttempt(attempt),
+          onLateCommit:() => { if(currentOrderEditAttempt(attempt)) scheduleOrderEditCheck(0); }
         });
+        if(!currentOrderEditAttempt(attempt)) return;
+        if(attempt.actor && window.HaetsalLiveOrderDocs.editActor?.() !== attempt.actor) throw new Error('order-edit-transaction-result-invalid');
         if(!(result && result.ok && result.order)) throw new Error('order-edit-transaction-result-invalid');
-        confirmedEditResult = result;
+        attempt.confirmed = true;
+        const order = getOrderById(request.orderId);
+        const user = getUserById(request.nextOrder.userId);
+        if(!order || !user || order.userId !== request.nextOrder.userId) throw new Error('order-edit-local-context-changed');
+        if(Number(order.productionCycle || 1) > Number(result.order.productionCycle || 1)
+          || Number(order.statusRevision || 1) > Number(result.order.statusRevision || 1)
+          || Number(order.stageRevision || 1) > Number(result.order.stageRevision || 1)
+          || (String(order.editedAt || '') !== request.baseEditedAt
+            && String(order.editedAt || '') > String(result.order.editedAt || ''))){
+          throw new Error('order-edit-newer-local-state');
+        }
         if(result.couponUser) applyAuthoritativeCouponUser(user, result.couponUser);
         if(result.sharedData) applyAuthoritativeSharedCouponData(result);
         if(result.couponRecord) rememberCommittedCouponHistoryRecord(result.couponRecord);
         Object.assign(order, safeJsonClone(result.order));
         if(result.deliveryRecord) setLocalDeliveryRecord(result.deliveryRecord);
         addAuditLog('ORDER_EDITED', {
+          orderEditOperationId,
           userId:order.userId,
           orderId:order.id,
           oldQty,
@@ -38082,25 +38221,67 @@ body.mobile-tablet-device .pos-keyboard-btn{
         });
         state.editOrderSaveInFlight = false;
         resetOrderEditRuntime();
-        render();
-        showMessage('주문이 수정되었습니다.');
+        try{
+          render();
+          showMessage('주문이 수정되었습니다.');
+        }catch(viewError){
+          console.error('주문 수정 후 화면 표시 실패', viewError);
+          modalRoot.querySelector('.edit-order-modal')?.closest('.modal-backdrop')?.remove();
+          window.alert('주문 수정은 서버에 저장되었습니다. 최신 주문 목록을 확인해주세요.');
+        }
       }catch(error){
-        console.error('주문 수정 원자적 저장 실패', error);
-        const resultUnconfirmed = isOrderEditResultUnconfirmed(error);
-        saveOrderEditDiagnosticRecord({
-          ...orderEditDiagnosticBase,
-          status:confirmedEditResult ? 'confirmed-local-followup-failed' : (resultUnconfirmed ? 'transaction-unconfirmed' : 'transaction-failed'),
-          beforeEditCoupons,
-          nextEditCoupons:predictedNextCoupons,
-          couponBalanceOperationId:diffCouponCost !== 0 ? orderEditOperationId : '',
-          errorCode:String(error && error.code || ''),
-          errorMessage:String(error && error.message || error || '')
-        });
+        if(!currentOrderEditAttempt(attempt)) return;
+        const unknown = previousUnknown || attempt.confirmed || (submitted && (isOrderEditResultUnconfirmed(error)
+          || error?.message === 'order-edit-transaction-result-invalid'));
         state.editOrderSaveInFlight = false;
-        state.editOrderAwaitingConfirmation = !!confirmedEditResult || resultUnconfirmed;
-        showOrderEditValidation(confirmedEditResult
-          ? '서버의 주문 수정은 확정됐지만 화면 반영에 문제가 있습니다. 수정 저장을 다시 눌러 같은 결과를 확인해주세요.'
-          : getOrderEditSaveErrorMessage(error), '', -1);
+        state.editOrderAwaitingConfirmation = !!unknown;
+        attempt.blocked = /permission-denied|resource-exhausted|quota/i.test(String(error?.code || '')+' '+String(error?.message || ''));
+        if(!checkOnly && submitted){
+          saveOrderEditDiagnosticRecord({
+            ...orderEditDiagnosticBase,
+            status:attempt.confirmed ? 'confirmed-local-followup-failed' : (unknown ? 'transaction-unconfirmed' : 'transaction-failed'),
+            beforeEditCoupons, nextEditCoupons:predictedNextCoupons,
+            couponBalanceOperationId:diffCouponCost !== 0 ? orderEditOperationId : '',
+            errorCode:String(error?.code || ''), errorMessage:String(error?.message || error || '')
+          });
+        }
+        if(!unknown){
+          clearPendingOrderEdit();
+          state.editOrderOperationId = '';
+          state.editOrderOperationStartedAt = '';
+        }
+        if(!checkOnly && unknown && !previousUnknown) scheduleOrderEditCheck(1500);
+        if(checkOnly && !attempt.confirmed) return;
+        const message = attempt.confirmed ? '서버 저장은 확인됐습니다. 화면에 반영하려면 저장 결과를 다시 확인해주세요.'
+          : previousUnknown ? '이전 저장 결과를 확인하지 못했습니다. 입력 내용과 기존 요청을 유지합니다.'
+          : !submitted ? '화면 표시 오류로 수정 요청을 보내지 않았습니다. 입력 내용을 확인하고 다시 저장해주세요.'
+          : getOrderEditSaveErrorMessage(error);
+        try{ showOrderEditValidation(message, '', -1); }
+        catch(viewError){
+          console.error('주문 수정 안내 표시 실패',viewError);
+          const modal = modalRoot.querySelector('.edit-order-modal');
+          if(modal){
+            modal.classList.remove('is-saving');
+            modal.querySelectorAll('[data-action="save-edit-order"],[data-action="close-edit-order"]').forEach(btn => {
+              btn.disabled = false;
+              if(btn.dataset.action === 'save-edit-order') btn.textContent = unknown ? '같은 요청 다시 확인' : '수정 저장';
+            });
+            if(!unknown) modal.querySelectorAll('fieldset,#editOrderMemo').forEach(el => { el.disabled = false; });
+          }
+          window.alert(message);
+        }
+      }finally{
+        attempt.checking = false;
+        if(state.pendingOrderEdit === attempt){
+          state.editOrderSaveInFlight = false;
+          if(!currentOrderEditAttempt(attempt)){
+            resetOrderEditRuntime();
+            render();
+          }else if(attempt.checkRequested){
+            attempt.checkRequested = false;
+            scheduleOrderEditCheck(0);
+          }
+        }
       }
     }
 
@@ -40605,7 +40786,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
       }
     }
 
-    function buildCouponLedgerDisplayRecords(orders, logs, targetUserId){
+    function buildCouponLedgerDisplayRecords(orders, logs, targetUserId, journal=false){
       const selectedUserId = String(targetUserId || '');
       const orderById = new Map();
       const recordsByKey = new Map();
@@ -40656,12 +40837,21 @@ body.mobile-tablet-device .pos-keyboard-btn{
       });
 
       const sourceLogs = Array.isArray(logs) ? logs : [];
+      const cloudRows = selectedUserId ? getUserCouponCloudRecords(selectedUserId) : getAllLoadedCouponCloudRecords();
+      // Display only. Isolate the account before matching event IDs. On equal
+      // priority and timestamp the first row wins, so use the server copy first.
+      const localRows = journal && selectedUserId ? (state.couponHistory || []).filter(row =>
+        String(row?.userId || '') === selectedUserId) : state.couponHistory;
       const protectedRecords = mergeCouponHistoryRecords(
-        state.couponHistory,
-        selectedUserId ? getUserCouponCloudRecords(selectedUserId) : getAllLoadedCouponCloudRecords(),
+        journal ? cloudRows : localRows,
+        journal ? localRows : cloudRows,
         buildCouponHistoryFromLegacyLogs(sourceLogs)
       );
-      buildCouponHistoryFromAuditLogs(sourceLogs)
+      // An edit creates both a ledger event and a separately identified audit row.
+      // Link only by the confirmed request ID, leaving the source log intact.
+      const auditLogs = journal ? sourceLogs.map(log => log?.action === 'ORDER_EDITED' && log.orderEditOperationId
+        ? { ...log, id:log.orderEditOperationId } : log) : sourceLogs;
+      buildCouponHistoryFromAuditLogs(auditLogs)
         .filter(record => !hasMatchingProtectedOrderEvent(protectedRecords, record))
         .forEach(record => addCouponLedgerDisplayRecord(recordsByKey, record));
       protectedRecords.forEach(record => {
@@ -42380,7 +42570,64 @@ body.mobile-tablet-device .pos-keyboard-btn{
       return String(item && (item.historyAnchorKey || item.id) || '');
     }
 
-    function getCombinedHistory(userId, limitCount, fullCouponHistory){
+    function renderCouponJournalRow(item, admin){
+      const record = item.journalRecord;
+      const order = item.journalOrder || (item.type === 'ORDER' ? item : null);
+      const stamp = item.timestamp ? formatDateTime(item.timestamp)
+        : item.historyDateOnly ? item.historyDateOnly.replace(/-/g,'.') : '일시 확인 필요';
+      let detail = '', badge = '', main = '';
+      if(record){
+        const reference = ['order-record','cancelled-order-record','order-audit-log'].includes(record.source);
+        const balance = getCouponLedgerBalanceCheckLabel(record);
+        const delta = formatCouponLedgerDelta(record);
+        const uncertain = reference || balance === '전후 잔액 불일치' || delta === '확인 필요' || delta === '증감 기록 없음';
+        const label = ({COUPON_CHARGE:'쿠폰 지급',COUPON_DEDUCT:'쿠폰 차감',COUPON_ORDER_REFUND:'주문 취소 환불'})[record.type] || getCouponLedgerTypeLabel(record);
+        const number = record.orderNumber || order?.orderNumber;
+        main = escapeHtml((number ? '주문번호 ' + number + ' · ' : '') + label);
+        badge = uncertain ? '확인 필요' : delta;
+        main += reference ? ' · 주문 자료 참고' : uncertain ? ' · 거래 확인 필요'
+          : ' · 거래 후 잔여 ' + escapeHtml(formatCouponLedgerBalance(record.remainingCoupons, '확인 불가'));
+        const reason = getCouponLedgerPublicReasonText(record);
+        if(reason) detail += '<div class="table-sub">사유: ' + escapeHtml(reason) + '</div>';
+        if(admin){
+          detail += '<div class="table-sub">' + escapeHtml([getCouponLedgerSourceLabel(record),balance,record.changedBy].filter(Boolean).join(' · ')) + '</div>';
+          if(record.type === 'COUPON_RESTORE') detail += '<div class="table-sub">' + escapeHtml(renderCouponRestoreHistorySummary(record) || '') + '</div>';
+        }
+      }else{
+        main = renderHistoryMainText(item, admin ? 'admin' : 'own');
+        badge = getHistoryBadgeLabel(item);
+        if(item.reason) detail += '<div class="table-sub">사유: ' + escapeHtml(item.reason) + '</div>';
+        if(admin && item.changedBy) detail += '<div class="table-sub">변경: ' + escapeHtml(item.changedBy) + '</div>';
+      }
+      if(order){
+        const action = admin ? 'open-admin-history-order-detail' : 'open-own-history-detail';
+        if(record && item.type === 'COUPON_ORDER_USE') detail += '<div class="table-sub">현재 주문 상태 · ' + escapeHtml(getHistoryBadgeLabel(order)) + '</div>';
+        detail += '<button class="btn btn-outline" style="padding:6px 9px;margin-top:7px;font-size:11px" data-action="' + action + '" data-journal-key="' + escapeHtml(getHistoryItemAnchorKey(item)) + '" data-order-id="' + escapeHtml(String(order.orderId)) + '">주문 상세</button>';
+      }
+      return `<div class="history-item" data-own-history-id="${escapeHtml(getHistoryItemAnchorKey(item))}">
+        <div><div class="history-date">${escapeHtml(stamp)}</div>
+        <div class="history-main" style="color:${getHistoryTextColor(item)}">${main}</div>${detail}</div>
+        <div class="${getHistoryBadgeClass(item)}">${escapeHtml(badge)}</div></div>`;
+    }
+
+    function renderCouponJournal(rows, total, page, admin, earlier=false){
+      const side = admin ? 'admin' : 'own';
+      const pending = page.loading || (!page.loadedAt && !page.error);
+      const error = page.error || page.partial;
+      let notice = '', footer = '';
+      if(pending) notice = '<div role="status" class="help-note">기록을 확인하고 있습니다.</div>';
+      else if(error) notice = `<div role="alert" class="help-note">일부 기록을 확인하지 못했습니다. 확인된 기록만 표시합니다.
+        <button class="btn btn-outline" data-action="retry-${side}-history">다시 불러오기</button></div>`;
+      else if(!total) notice = '<div class="center muted">기록이 없습니다.</div>';
+      if(!pending && (rows.length < total || (!page.error && page.hasMore))){
+        footer = `<button class="btn btn-outline" style="width:100%;margin-top:12px" data-action="show-more-${side}-history">이전 기록 10건 더보기</button>`;
+      }
+      if(earlier) footer += '<button class="btn btn-outline" data-action="show-latest-own-history">최신</button>';
+      return notice + '<div class="history-list" id="' + (admin ? 'adminHistoryOrderList' : 'ownHistoryList') + '">' +
+        rows.map(item => renderCouponJournalRow(item,admin)).join('') + '</div>' + footer;
+    }
+
+    function getCombinedHistory(userId, limitCount, fullCouponHistory, journal=false){
       const targetUserId = String(userId || '');
       const sourceOrders = getCouponHistoryOrdersForUser(targetUserId);
       const orderItems = sourceOrders
@@ -42396,7 +42643,8 @@ body.mobile-tablet-device .pos-keyboard-btn{
           historyDateOnly: historyTime.historyDateOnly,
           historyDateKey: historyTime.timestamp ? getDateString(historyTime.timestamp) : historyTime.historyDateOnly,
           qty: getOrderTotalQuantity(order),
-          remainingCoupons: normalizeHistoryRemainingCoupons(order.remainingCoupons),
+          orderNumber:order.orderNumber || order.seq || '',
+          remainingCoupons: journal ? null : normalizeHistoryRemainingCoupons(order.remainingCoupons),
           status: order.status,
           deliveryType: order.deliveryType || 'PICKUP',
           cancelReason: order.cancelReason || '',
@@ -42405,20 +42653,25 @@ body.mobile-tablet-device .pos-keyboard-btn{
         });
       const fullLogs = getCouponHistoryLogsForUser(targetUserId);
       const sourceOrderById = new Map(sourceOrders.map(order => [String(order.id || ''), order]));
+      const journalOrders = journal ? new Map(orderItems.map(item => [String(item.orderId),item])) : null;
+      const chargedOrders = new Set();
       const protectedCouponItems = buildCouponLedgerDisplayRecords(
         sourceOrders,
         fullLogs,
-        targetUserId
+        targetUserId, journal
       )
         .filter(record => String(record.userId || '') === targetUserId)
         .map(record => {
-          const latestTimelineResult = getLatestCouponRecalcTimelineResult(targetUserId, record.id);
+          const orderKey = String(record.orderId || '');
+          if(journal && record.type === 'COUPON_ORDER_USE' && orderKey) chargedOrders.add(orderKey);
+          const latestTimelineResult = journal ? null : getLatestCouponRecalcTimelineResult(targetUserId, record.id);
           const order = record.source === 'order-record' ? sourceOrderById.get(String(record.orderId || '')) : null;
           const historyTime = order && String(order.userId || '') === String(record.userId || '') ? getOrderHistoryTimeInfo(order) : getHistoryTimeInfo([record.timestamp]);
           return {
           id: record.id,
           docId: record.docId,
           historyAnchorKey:getCouponHistoryDownloadEventKey(record),
+          ...(journal ? {journalRecord:record, journalOrder:journalOrders.get(orderKey)} : {}),
           historyAccountingTimestamp: new Date(record.timestamp),
           userId: record.userId,
           type: record.type,
@@ -42447,9 +42700,11 @@ body.mobile-tablet-device .pos-keyboard-btn{
         };
         });
       // 표시 정밀도와 별개로 기존 정산의 사건 시각 선택을 보존한다.
-      const accountingCouponItems = protectedCouponItems.map(item => ({ ...item, timestamp:item.historyAccountingTimestamp }));
+      const accountingCouponItems = journal ? [] : protectedCouponItems.map(item => ({ ...item, timestamp:item.historyAccountingTimestamp }));
       const consolidatedOrderIds = new Set();
-      const consolidatedOrderItems = orderItems.map(orderItem => {
+      const consolidatedOrderItems = journal
+        ? orderItems.filter(item => !chargedOrders.has(String(item.orderId)))
+        : orderItems.map(orderItem => {
         const summary = getCombinedOrderHistorySummary(orderItem, accountingCouponItems);
         if(!summary) return orderItem;
         consolidatedOrderIds.add(String(orderItem.orderId || ''));
@@ -42464,7 +42719,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
           quantityMismatch: summary.quantityMismatch
         };
       });
-      const visibleCouponItems = protectedCouponItems.filter(item => {
+      const visibleCouponItems = journal ? protectedCouponItems : protectedCouponItems.filter(item => {
         const orderId = String((item && item.orderId) || '');
         if(!orderId || !consolidatedOrderIds.has(orderId)) return true;
         return !['COUPON_ORDER_USE', 'COUPON_ORDER_EDIT', 'COUPON_ORDER_REFUND'].includes(String(item.type || ''));
@@ -47775,24 +48030,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
         html += modalShell(`
           <div class="modal-head"><h3>${detailOrder ? '☕ 주문 상세' : '🕒 과거 주문·쿠폰 기록'}</h3><button class="modal-close" data-action="close-own-history">❌</button></div>
           ${detailOrder ? renderOwnHistoryOrderDetail(detailOrder) : `
-          ${historyLoadState.loading ? '<div class="help-note" style="margin-bottom:10px">과거 기록을 불러오고 있습니다. 현재 확인된 기록부터 표시합니다.</div>' : ''}
-          ${historyLoadState.error ? '<div class="help-note" style="margin-bottom:10px;color:#be123c">일부 과거 기록을 불러오지 못했습니다. 잠시 후 다시 시도해주세요.</div>' : ''}
-          <div class="history-list" id="ownHistoryList">
-            ${history.length === 0 ? `<div class="center muted" style="padding:30px 10px">${historyLoadState.loading ? '기록을 확인하고 있습니다.' : '기록이 없습니다.'}</div>` : history.map(item => `
-              <div class="history-item" data-own-history-id="${escapeHtml(getHistoryItemAnchorKey(item))}">
-                <div>
-                  <div class="history-date">${escapeHtml(formatHistoryTime(item))}</div>
-                  <div class="history-main" style="color:${getHistoryTextColor(item)}">
-                    ${renderHistoryMainText(item, 'own')}
-                    ${item.reason ? `<span class="table-sub">(${escapeHtml(item.reason)})</span>` : ''}
-                  </div>
-                  ${item.type === 'ORDER' ? `<button class="btn btn-outline" style="padding:6px 9px;margin-top:7px;font-size:11px" data-action="open-own-history-detail" data-order-id="${escapeHtml(String(item.orderId || item.id || ''))}">주문 상세</button>` : ''}
-                </div>
-                <div class="${getHistoryBadgeClass(item)}">${getHistoryBadgeLabel(item)}</div>
-              </div>
-            `).join('')}
-          </div>
-          ${history.length < fullHistory.length || historyLoadState.hasMore ? (hasEarlierHistory ? `<span style="display:inline-flex;flex-wrap:wrap;width:100%;gap:8px;margin-top:12px"><button class="btn btn-outline" style="flex:1 0 auto;max-width:100%" data-action="show-more-own-history" ${historyLoadState.loading ? 'disabled' : ''}>이전 기록 10건 더보기</button><button class="btn btn-outline" data-action="show-latest-own-history" aria-label="최신 기록 보기">최신</button></span>` : `<button class="btn btn-outline" style="width:100%;margin-top:12px" data-action="show-more-own-history" ${historyLoadState.loading ? 'disabled' : ''}>이전 기록 10건 더보기</button>`) : (history.length ? '<div class="center muted" style="padding:12px 4px 0;font-size:12px;font-weight:800">전체 기록을 모두 불러왔습니다.</div>' : '')}
+          ${renderCouponJournal(history, fullHistory.length, historyLoadState, false, hasEarlierHistory)}
           `}
         `, 'large tall');
       }
@@ -47800,11 +48038,9 @@ body.mobile-tablet-device .pos-keyboard-btn{
 
       if(state.viewingUserId){
         const user = getUserById(state.viewingUserId);
-        const history = user ? getCombinedHistory(user.id) : [];
-        const userDetailHistoryVisibleCount = Math.max(5, Number(state.userDetailHistoryVisibleCount || 5));
-        const recentHistory = history.slice(0, userDetailHistoryVisibleCount);
-        const totalOrderCount = history.filter(item => item.type === 'ORDER').length;
-        const totalCouponLogCount = user ? getUserCouponLedgerDisplayRecords(user.id).length : 0;
+        const history = user ? getCombinedHistory(user.id,undefined,true,true) : [];
+        const totalOrderCount = history.filter(item => item.type === 'ORDER' || (item.type === 'COUPON_ORDER_USE' && item.journalOrder)).length;
+        const totalCouponLogCount = history.filter(item => item.journalRecord).length;
         const totalRenameCount = history.filter(item => item.type === 'RENAME').length;
         const isEditMode = !!state.userDetailEditMode;
         html += modalShell(`
@@ -47840,7 +48076,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
             </div>
             <div class="row">
               <div class="field"><label>반납 예정 정보</label><div class="input" style="background:#fff">${escapeHtml(user.tumblerDueDate ? formatDate(user.tumblerDueDate) : '없음')}</div></div>
-              <div class="field"><label>기록 개요</label><div class="input" style="background:#fff">주문 ${totalOrderCount}건 · 쿠폰 ${totalCouponLogCount}건 · 이름변경 ${totalRenameCount}건</div></div>
+              <div class="field"><label>현재 불러온 기록</label><div class="input" style="background:#fff">주문 ${totalOrderCount}건 · 쿠폰 ${totalCouponLogCount}건 · 이름변경 ${totalRenameCount}건</div></div>
             </div>
             ${isEditMode ? `<div class="field"><label>쿠폰 변경 사유</label><input id="editUserCouponReason" class="input" type="text" placeholder="예: 재료비 후원 반영 / 관리자 정정" value="${escapeHtml(state.editUserData.couponReason)}"></div>` : ''}
             ${!isEditMode && state.appRole === 'ADMIN' ? `
@@ -47867,7 +48103,11 @@ body.mobile-tablet-device .pos-keyboard-btn{
 
       if(state.historyUserId){
         const user = getUserById(state.historyUserId);
-        const history = user ? getCombinedHistory(user.id, undefined, true).filter(item => !String(item.type || '').startsWith('COUPON_')) : [];
+        const recovery = !!state.couponHistoryRecoveryReturnFromUserHistory;
+        const history = !user ? [] : recovery
+          ? getCombinedHistory(user.id,undefined,true).filter(item => !item.type.startsWith('COUPON_'))
+          : getCombinedHistory(user.id,undefined,true,true);
+        const visibleCount = Math.max(5, Number(state.userDetailHistoryVisibleCount || 5));
         const historyDetailOrder = user && state.adminHistoryDetailOrderId ? getOwnHistoryDetailOrder(user.id, state.adminHistoryDetailOrderId) : null;
         const historyPageState = state.userCouponHistoryPageStateByUserId[String(state.historyUserId)] || {};
         html += modalShell(`
@@ -47875,6 +48115,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
           ${!user ? `<div class="center muted" style="padding:30px 10px">사용자를 찾을 수 없습니다.</div>` : `
             <div class="help-note" style="margin-bottom:12px">${escapeHtml(user.name)}${user.dept ? ` (${escapeHtml(user.dept)})` : ''} 사용자의 주문 및 쿠폰 기록입니다.</div>
             ${historyDetailOrder ? `${renderOwnHistoryOrderDetail(historyDetailOrder)}<button class="btn btn-outline" style="width:100%;margin-top:12px" data-action="close-admin-history-order-detail">전체 기록으로 돌아가기</button>` : `
+            ${!recovery ? renderCouponJournal(history.slice(0, visibleCount), history.length, historyPageState, true) : `
             ${renderUserCouponLedgerPanel(user, undefined, { title:'전체 쿠폰 변동 내역', tall:true, fullCouponHistory:true })}
             <div class="history-list" id="adminHistoryOrderList">
               ${history.length === 0 ? `<div class="center muted" style="padding:30px 10px">기록이 없습니다.</div>` : history.map(item => `
@@ -47891,7 +48132,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
                 </div>
               `).join('')}
             </div>
-            ${historyPageState.hasMore ? `<button class="btn btn-outline" style="width:100%;margin-top:12px" data-action="show-more-admin-history" ${historyPageState.loading ? 'disabled' : ''}>이전 기록 15건 더보기</button>` : ''}
+            `}
             `}
           `}
         `, 'large tall');
@@ -48039,7 +48280,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
             <div class="edit-order-save-summary">${renderOrderEditSaveSummary()}</div>
             <div class="edit-order-action-buttons">
               <button type="button" class="btn btn-gray" data-action="close-edit-order" ${state.editOrderSaveInFlight ? 'disabled' : ''}>취소</button>
-              <button type="button" class="btn btn-amber" data-action="save-edit-order" ${state.editOrderSaveInFlight ? 'disabled' : ''}>${state.editOrderSaveInFlight ? '저장 중…' : '수정 저장'}</button>
+              <button type="button" class="btn btn-amber" data-action="save-edit-order" ${state.editOrderSaveInFlight ? 'disabled' : ''}>${state.editOrderSaveInFlight ? '저장 중…' : state.editOrderAwaitingConfirmation ? (state.pendingOrderEdit?.confirmed ? '저장 결과 확인' : '같은 요청 다시 시도') : '수정 저장'}</button>
             </div>
           </div>
         `, `large tall edit-order-modal ${state.editOrderSaveInFlight ? 'is-saving' : ''}`);
@@ -50479,10 +50720,23 @@ body.mobile-tablet-device .pos-keyboard-btn{
           });
         }
       }
+      else if(action === 'retry-own-history' || action === 'retry-admin-history'){
+        const own = action === 'retry-own-history';
+        const id = own ? ownHistoryOwner() : state.appRole === 'ADMIN' && !state.ocShowHistory && state.historyUserId;
+        const page = id && state.userCouponHistoryPageStateByUserId[id];
+        if(!btn.isConnected || !id || !page || page.loading) return;
+        hydrateUserCouponHistorySources(id,{renderAfter:true,backfill:false,paginate:true,
+          nextPage:!!page.failedAppend, force:true, visit:own ? ownHistoryVisit : undefined});
+      }
       else if(action === 'show-more-admin-history'){
         const userId = String(state.historyUserId || '');
         if(userId && state.appRole === 'ADMIN' && !state.ocShowHistory && btn.isConnected){
-          hydrateUserCouponHistorySources(userId,{renderAfter:true,backfill:false,paginate:true,nextPage:true});
+          const page = state.userCouponHistoryPageStateByUserId[userId] || {};
+          if(page.loading) return;
+          state.userDetailHistoryVisibleCount = Math.max(5, Number(state.userDetailHistoryVisibleCount || 5)) + 10;
+          if(!page.error && page.hasMore && (state.userDetailHistoryVisibleCount > Number(page.covered || 0) || state.userDetailHistoryVisibleCount > getCombinedHistory(userId,undefined,true,true).length)){
+            hydrateUserCouponHistorySources(userId,{renderAfter:true,backfill:false,paginate:true,nextPage:true});
+          }else renderCouponHistoryPreservingViewport();
         }
       }
       else if(action === 'show-more-own-history'){
@@ -50508,7 +50762,7 @@ body.mobile-tablet-device .pos-keyboard-btn{
             if(nextModal) nextModal.scrollTop = previousScrollTop;
           });
         }
-        if(pageState.hasMore && state.ownHistoryVisibleCount > Number(ownPage.totalCount || 0)){
+        if(!pageState.error && pageState.hasMore && state.ownHistoryVisibleCount > Math.min(Number(pageState.covered || 0), Number(ownPage.totalCount || 0))){
           hydrateUserCouponHistorySources(historyUserId, { renderAfter:true, backfill:false, paginate:true, nextPage:true, visit:ownHistoryVisit });
         }
       }
@@ -50988,13 +51242,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
         ensureEditOrderItemsRuntime();
         if(state.editOrderData.items[idx]){
           state.editOrderData.items[idx].temp = btn.dataset.value === 'HOT' ? 'HOT' : 'ICE';
-          if(state.editOrderData.items[idx].cupType === 'TUMBLER'){
-            state.editOrderData.items[idx].assignedTumblerId = '';
-            state.editOrderData.items[idx].assignedTumblerLabel = '';
-            state.editOrderData.items[idx].assignedTumblerType = '';
-            state.editOrderData.items[idx].assignedTumblerNumber = '';
-            autoAssignEditOrderItemTumblers();
-          }
+          clearOrderEditValidation();
         }
         render();
       }
@@ -51211,6 +51459,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
         state.historyFromUserDetail = state.viewingUserId===btn.dataset.userId;
         state.viewingUserId = null;
         state.editingUserId = null;
+        state.userDetailHistoryVisibleCount = 5;
         state.historyUserId = btn.dataset.userId;
         render();
         hydrateOfflineCouponUseCloudRecords('offline-coupon-use-user-history-open', { renderAfter:true });
@@ -51705,6 +51954,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       setCurrentDayLiveOrderAuthority:function(dateKey, orderIds, complete, options){
         return setCurrentDayLiveOrderAuthority(dateKey, orderIds, complete, options);
       },
+      resumePendingOrderEdit:() => scheduleOrderEditCheck(100),
       finishCurrentDayLiveOrderSnapshot:function(values, sourceLabel, options){
         return finishCurrentDayLiveOrderSnapshot(values, sourceLabel, options);
       },
@@ -56900,6 +57150,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       connectionState = 'ready';
       connectionError = '';
       window.OrderModule?.resumeOrderRecovery?.();
+      window.OrderModule?.resumePendingOrderEdit?.();
       resumeCancelledFollowupsAfterVerification();
       const health = window.HaetsalRealtimeScope && window.HaetsalRealtimeScope.getRecoveryState ? window.HaetsalRealtimeScope.getRecoveryState() : null;
       if(health && health.healthy && !health.unauthenticated && !isOriginalOrderSaveUnknown()){ connectionAttempt = 0; connectionAuthRefreshGeneration = -1; }
@@ -58656,10 +58907,13 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
 
     for(const assignment of assignments){
       const assignedId = String(assignment.assignedTumblerId || '').trim();
-      if(!assignedId || verifiedIds.has(assignedId)) return { ok:false, reason:'invalid-or-duplicate-assignment' };
+      if(!assignedId || Number(assignment.quantity ?? 1) !== 1 || verifiedIds.has(assignedId)) return { ok:false, reason:'invalid-or-duplicate-assignment' };
       const target = tumblers.find(item => String(item && item.id || '') === assignedId);
       if(!target) return { ok:false, reason:'not-found' };
       if(String(target.status || '') !== 'rented' || String(target.currentUserId || '') !== userId) return { ok:false, reason:'wrong-owner-or-status' };
+      if(String(target.type || '').toUpperCase() !== String(assignment.temp || 'ICE').toUpperCase()){
+        return { ok:false, reason:'temperature-mismatch' };
+      }
       const assignedType = String(assignment.assignedTumblerType || '').toLowerCase();
       const assignedNumber = String(assignment.assignedTumblerNumber || '');
       if((assignedType && assignedType !== String(target.type || '').toLowerCase())
@@ -58682,6 +58936,17 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
     return { ok:true, assignments:Array.from(verifiedIds) };
   }
 
+  function matchesSavedOrderEdit(saved, requested){
+    function stable(value){
+      if(Array.isArray(value)) return value.map(stable);
+      if(!value || typeof value !== 'object') return value;
+      return Object.fromEntries(Object.keys(value).sort().map(key => [key,stable(value[key])]));
+    }
+    return ['id','userId','items','quantity','couponPolicyVersion','couponCostTotal','cupType',
+      'deliveryType','deliveryLocation','tumblerInfo','memo','editedAt'].every(key =>
+        JSON.stringify(stable(saved[key])) === JSON.stringify(stable(requested[key])));
+  }
+
   async function editLiveOrderByTransaction(request){
     const req = request && typeof request === 'object' ? request : {};
     const orderId = String(req.orderId || '').trim();
@@ -58701,21 +58966,45 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       : null;
     const deliveryRef = req.syncDelivery === true ? getDeliveryRecordRef(orderId) : null;
     const tumblerRef = getOrderEditRentedTumblerAssignments(requestedOrder).length ? cloudDocRefs.tumbler : null;
-    await firebaseReadyPromise;
-    const result = await runArchiveCloudPromiseWithTimeout(
-      runTransaction(db, async transaction => {
+    const deadline = Date.now() + (req.checkOnly ? 8000 : 30000);
+    const initialUser = auth.currentUser;
+    let actor;
+    const authorized = () => req.editorRole === 'CUSTOMER'
+      || (req.editorRole === 'ADMIN' && window.HaetsalAdminAuth?.isVerified())
+      || (req.editorRole === 'MANAGER' && window.HaetsalManagerAuth?.isVerified());
+    const active = () => actor && actor === auth.currentUser && authorized() && (!req.stillCurrent || req.stillCurrent());
+    try{
+      await runArchiveCloudPromiseWithTimeout(firebaseReadyPromise, 8000, 'order-edit-not-ready');
+      actor = auth.currentUser;
+      if(!actor?.uid || (initialUser && initialUser !== actor) || !req.bindActor?.(actor.uid) || !active())
+        throw new Error('order-edit-not-ready');
+      if(req.editorRole !== 'CUSTOMER'){
+        // Use the SDK's current token. Do not force refresh or read any extra documents.
+        const token = await runArchiveCloudPromiseWithTimeout(getIdTokenResult(actor, false), Math.max(1, deadline - Date.now()), 'order-edit-not-ready');
+        if(token.claims.admin !== true && !(req.editorRole === 'MANAGER' && token.claims.manager === true))
+          throw new Error('order-edit-not-ready');
+      }
+    }catch(error){
+      throw new Error('order-edit-not-ready');
+    }
+    if(!active() || Date.now() >= deadline) throw new Error('order-edit-not-ready');
+    const transactionPromise = runTransaction(db, async transaction => {
+        if(!active() || Date.now() >= deadline) throw new Error('주문 수정 저장 시간이 초과되었습니다.');
         const liveSnapshot = await transaction.get(liveRef);
-        const sharedSnapshot = couponDelta !== 0 ? await transaction.get(cloudDocRefs.shared) : null;
-        const couponSnapshot = initialCouponEntry ? await transaction.get(initialCouponEntry.eventRef) : null;
-        const deliverySnapshot = deliveryRef ? await transaction.get(deliveryRef) : null;
-        const tumblerSnapshot = tumblerRef ? await transaction.get(tumblerRef) : null;
         if(!liveSnapshot.exists()) throw new Error('order-edit-live-order-missing');
 
         const liveData = getPayloadData(liveSnapshot.data());
         const currentStoredOrder = liveData.order && typeof liveData.order === 'object' ? liveData.order : {};
         const currentOrder = getOfficialLiveOrderFromData(liveSnapshot.data());
         if(!currentOrder || String(currentOrder.id || '') !== orderId) throw new Error('order-edit-live-order-invalid');
-        if(String(currentOrder.orderEditOperationId || '') === operationId){
+        const replay = String(currentOrder.orderEditOperationId || '') === operationId;
+        if(req.checkOnly && !replay) throw new Error('order-edit-not-confirmed');
+        if(replay && !matchesSavedOrderEdit(currentOrder,requestedOrder)) throw new Error('order-edit-request-conflict');
+        const sharedSnapshot = couponDelta !== 0 ? await transaction.get(cloudDocRefs.shared) : null;
+        const couponSnapshot = initialCouponEntry ? await transaction.get(initialCouponEntry.eventRef) : null;
+        const deliverySnapshot = deliveryRef ? await transaction.get(deliveryRef) : null;
+        const tumblerSnapshot = !replay && tumblerRef ? await transaction.get(tumblerRef) : null;
+        if(replay){
           const sharedData = sharedSnapshot && sharedSnapshot.exists() ? unwrapCouponRecalcDocData(sharedSnapshot) : null;
           const couponUser = sharedData ? getCouponRecalcSharedUserFromData(sharedData, currentOrder.userId) : null;
           const existingCouponRecord = couponSnapshot && couponSnapshot.exists() ? getPayloadData(couponSnapshot.data()) : null;
@@ -58887,6 +59176,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
           }
         }
 
+        if(!active() || Date.now() >= deadline) throw new Error('주문 수정 저장 시간이 초과되었습니다.');
         transaction.set(liveRef, buildPayloadWithServerOrderTimes(finalPayload, 'updated'));
         if(couponPrepared) transaction.set(cloudDocRefs.shared, buildPayload(couponPrepared.nextSharedData));
         if(finalCouponEntry){
@@ -58908,10 +59198,15 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
           remainingCoupons,
           livePayload:finalPayload
         };
-      }),
-      30 * 1000,
-      '주문 수정 저장 시간이 초과되었습니다.'
-    );
+      });
+    let result;
+    try{
+      result = await runArchiveCloudPromiseWithTimeout(transactionPromise, deadline - Date.now(), '주문 수정 저장 시간이 초과되었습니다.');
+    }catch(error){
+      if(!req.checkOnly && req.onLateCommit) transactionPromise.then(req.onLateCommit, () => {});
+      throw error;
+    }
+    if(!active()) throw new Error('order-edit-transaction-result-invalid');
     if(result && result.livePayload) rememberLiveOrderDocumentWriteSignature(result.livePayload);
     return result;
   }
@@ -60986,6 +61281,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
     commitReservedOrder: commitReservedOrderByTransaction,
     verifyReservedOrderCommit: verifyReservedOrderCommitFromServer,
     editOrder: editLiveOrderByTransaction,
+    editActor: () => auth.currentUser?.uid || '',
     saveCompletionRequest: saveCompletionRequestDocument,
     claimCompletionRequest: claimCompletionRequestDocument,
     readCompletionRequest: readCompletionRequestDocument,
@@ -63208,11 +63504,13 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
     if(opts.cursor) constraints.push(startAfter(opts.cursor.timestamp, opts.cursor.id));
     const q = query(combinedAppCollectionRef, ...constraints, limit(pageSize + 1));
     const snap = await runArchiveCloudPromiseWithTimeout(opts.serverOnly === true ? getDocsFromServer(q) : getDocs(q), ORDER_ARCHIVE_CLOUD_READ_TIMEOUT_MS, '쿠폰 개별 기록 조회 시간이 초과되었습니다.');
+    if(opts.serverOnly && (snap.metadata?.fromCache || snap.metadata?.hasPendingWrites))
+      throw new Error('쿠폰 기록의 서버 확인이 필요합니다.');
     const docs = snap.docs.slice(0, pageSize);
     const records = docs.map(normalizeCouponEventCloudPayload).filter(record => record && String(record.userId || '') === userId);
     const last = docs[docs.length - 1];
     return {
-      records, rows:records, count:records.length, readCount:snap.size,
+      records, rows:records, count:records.length, partial:records.length !== docs.length, readCount:snap.size,
       nextCursor:last ? { timestamp:last.get('data.timestamp'), id:last.id } : null,
       hasMore:snap.docs.length > pageSize,
       reason:String(opts.reason || 'coupon-event-cloud-page')
