@@ -127,5 +127,18 @@ async function legacyReopen(){
  const changed={...order,status:'PICKUP_DONE',quantity:3,items:[{menuName:'B',quantity:3}],processedAt:at};changed.stageCompletions=c.appendOrderStageCompletion(changed,'PRODUCTION',at,'fresh');const rows=c.getCompletedHistoryOrders([changed],day);assert.equal(rows.length,2);assert.equal(rows.find(x=>x.historyCycle===null).quantity,1);assert.equal(rows.find(x=>x.historyCycle===2).quantity,3);pass('reopening materializes only proven legacy final stage and preserves unknown cycle/time through the next completion');
  const clientTime='2026-12-10T00:00:00Z';order={id:'clock-reopen',businessDate:day,status:'PICKUP_DONE',productionCycle:1,statusRevision:2,stageRevision:2,quantity:3,items:[{menuName:'B',quantity:3}],processedAt:clientTime,processedAtServer:{seconds:Date.parse(at)/1000,nanoseconds:0},stageCompletions:[{productionCycle:1,stage:'PRODUCTION',completedAt:clientTime,orderSnapshot:{quantity:1}}]};
  await c.reopenLiveOrderByTransaction({orderId:order.id,reopenWorkStage:'PRODUCTION_WAITING',actor:'synthetic'});assert.equal(c.getCompletedHistoryTimeValue(order.stageCompletions[0].completedAt),Date.parse(at));assert.equal(order.stageCompletions[0].originalRecordedAt,clientTime);assert.equal(order.stageCompletions[0].orderSnapshot.quantity,3);assert.equal(c.getCompletedHistoryTimeValue(c.getCompletedHistoryOrders([order],day)[0].historyTimestamp),Date.parse(at));pass('reopening persists resolved terminal server time and final snapshot while preserving the original recorded clock');
+ order={...order,status:'DELIVERY_DONE',deliveryType:'DELIVERY',processedAt:at,productionCycle:1,stageCompletions:[]};
+ let slotStatus='COMPLETED';c.getDeliveryRecordRef=()=> 'delivery';
+ c.runTransaction=async(_db,run)=>run({get:async ref=>({exists:()=>true,data:()=>({data:ref==='delivery'?{orderId:order.id,status:slotStatus,productionCycle:1,completedAt:at}:{order}})}),set:()=>assert.fail('do not advance a cycle that cannot be produced')});
+ for(const stageCompletions of [[],[{stage:'DELIVERY',productionCycle:1,completedAt:at,confirmed:false}],[{stage:'DELIVERY',productionCycle:1,completedAt:'2026-01-01T00:00:00.000Z',confirmed:true}]]){
+  order.stageCompletions=stageCompletions;
+  const blocked=await c.reopenLiveOrderByTransaction({orderId:order.id,reopenWorkStage:'PRODUCTION_WAITING'});
+  assert.equal(blocked.status,'delivery-record-mismatch');assert.equal(blocked.needsCheck,true);assert.equal(order.productionCycle,1);
+ }
+ for(slotStatus of ['WAITING','DELIVERING']){
+   const blocked=await c.reopenLiveOrderByTransaction({orderId:order.id});
+   assert.equal(blocked.status,'delivery-record-mismatch');
+ }
+ pass('legacy or mismatched delivery slot remains closed when the previous receipt is not proven');
 }
 (async()=>{stages();await archives();await transaction();await legacyReopen();await historicalCaller();console.log(JSON.stringify({scope:'actual source functions and synthetic dependencies; not SDK/browser evidence',baseline,tests:results.length,results},null,2));})().catch(error=>{console.error(error);process.exitCode=1;});

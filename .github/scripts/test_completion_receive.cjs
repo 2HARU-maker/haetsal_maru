@@ -82,6 +82,16 @@ c.mergeOrderLiveDocumentIntoState(middle);
 assert.equal(c.getOrderById('old').quantity,7);
 c.mergeOrderLiveDocumentIntoState({order:newest,orderUpdatedAtServer:stamp(7)});
 assert.equal(c.getOrderById('old').quantity,7);
+const reopenBase={...original,productionCycle:2,statusRevision:4,stageRevision:6,workStage:'MEASURE_WAITING',reopenedAt:'2026-12-08T01:05:00Z',statusUpdatedAt:'2026-12-08T01:05:00Z',quantity:1};
+c.state.orders=[reopenBase];
+const progressed={...reopenBase,workStage:'PRODUCTION_WAITING',quantity:5,stageRevision:7,orderEditOperationId:'edit-after-reopen',editedAt:'2026-12-08T01:03:00Z',statusUpdatedAt:'2026-12-08T01:03:00Z'};
+assert(c.getOrderLiveQueueTimestamp(reopenBase)>c.getOrderLiveQueueTimestamp(progressed));
+c.mergeOrderLiveDocumentIntoState({order:progressed,orderUpdatedAtServer:stamp(10)});
+assert.equal(c.getOrderById('old').stageRevision,7);
+assert.equal(c.getOrderById('old').quantity,5);
+c.mergeOrderLiveDocumentIntoState({order:{...progressed,quantity:3,orderEditOperationId:'late',statusUpdatedAt:reopenBase.statusUpdatedAt},orderUpdatedAtServer:stamp(9)});
+assert.equal(c.getOrderById('old').quantity,5);
+pass('first committed measurement snapshot with an edit after reopen wins over a fast local clock');
 pass('out-of-order intermediate edits cannot suppress a clean server correction');
 pass('newer content survives an old stage ACK and an older snapshot with identical lifecycle timestamps');}
 async function removalReplay(){
@@ -224,6 +234,16 @@ async function removalReplay(){
     assert(!isCurrent());wait.resolve();await flush();
     if(pending){assert.equal(reads,1);await h.receive([]);await flush();}
     assert.equal(reads,2);await h.receive([]);await flush();assert.equal(reads,2);
+  }
+  {
+    const h=pipeline(),c=h.c,first=deferred(),second=deferred();let calls=0;
+    c.resolveAmbiguousRemovedLiveOrderDocument=async(_doc,id,day,valid)=>{
+      const i=++calls;await (i===1?first:second).promise;return valid();
+    };
+    const gap=async()=>{await c.receive(h.snapshot([],{fromCache:true,hasPendingWrites:false}));await h.receive([]);await flush()};
+    await h.receive([h.row('old')]);await gap();await gap();first.resolve();await flush();
+    for(let i=0;i<10;i++)await gap();
+    second.resolve();await flush();assert.equal(calls,2);
   }
   pass('a new membership proof fences a still-pending removal read');
   {

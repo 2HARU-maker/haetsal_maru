@@ -24136,7 +24136,10 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
       const unprovenEdit = differentEdit && !awaitingEdit && proof?.commit && !commit
         && !(remoteTimestamp && remoteTimestamp > localTimestamp);
       const olderContent = sameCycle && (earlierEdit || unprovenEdit || orderByCommit < 0 ||
-        (!orderByCommit && remoteTimestamp && localTimestamp && remoteTimestamp < localTimestamp));
+        // Without prior commit evidence, a newer confirmed stage can carry
+        // the first post-reopen edit even when the operator's clock is behind.
+        (!orderByCommit && remoteTimestamp && localTimestamp && remoteTimestamp < localTimestamp
+          && !(commit && !proof?.commit && normalizeOrderStageRevision(remoteOrder.stageRevision) > normalizeOrderStageRevision(localOrder.stageRevision))));
       if(olderContent && normalizeOrderStageRevision(remoteOrder.stageRevision) <= normalizeOrderStageRevision(localOrder.stageRevision)){
         return { added:0, updated:0, count:0, order:null, sourceLabel };
       }
@@ -44338,6 +44341,18 @@ body.mobile-tablet-device .pos-keyboard-btn{
         if(editing){ if(oldNode.value !== editingValue) oldNode.value = editingValue; return oldNode; }
         const oldChildren = Array.from(oldNode.childNodes), keyed = new Map();
         for(const child of oldChildren){ const k = nodeKey(child); if(k) keyed.set(k,child); }
+        // A departing card would otherwise keep the cursor at the old position and
+        // move every surviving card. Use only the already filtered render output.
+        if(oldNode.classList.contains('order-list-large') && newNode.classList.contains('order-list-large')
+          && oldNode.childElementCount > newNode.childElementCount){
+          const remaining = new Set(Array.from(newNode.children, nodeKey));
+          for(const [key, child] of keyed){
+            if(!key.startsWith('order:') || remaining.has(key) || !child.classList.contains('order-work-card')) continue;
+            const gap = child.nextSibling;
+            child.remove();
+            if(gap?.nodeType === 3 && !gap.nodeValue.trim()) gap.remove();
+          }
+        }
         const used = new Set();
         let cursor = oldNode.firstChild;
         for(const fresh of Array.from(newNode.childNodes)){
@@ -60681,6 +60696,21 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
         receipt.confirmed = true;
         receipt.cycleKnown = (existing && existing.cycleKnown) ?? (cycleKnown && entry.cycleKnown !== false);
       }
+      if(liveStatus === 'DELIVERY_DONE'){
+        // A completed delivery slot cannot be reused without its original receipt.
+        // Reject before advancing the cycle, while the last valid state is still intact.
+        const slot = await transaction.get(getDeliveryRecordRef(orderId));
+        const record = slot.exists() ? getPayloadData(slot.data()) : null;
+        if(slot.exists() && !(record?.status === 'COMPLETED' && liveOrder.id === orderId && record.orderId === orderId
+          && (record.productionCycle == null || record.productionCycle === previousCycle)
+          && typeof record.completedAt === 'string' && Number.isFinite(Date.parse(record.completedAt))
+          && new Date(record.completedAt).toISOString() === record.completedAt
+          && stageCompletions.some(entry => entry && entry.stage === 'DELIVERY'
+            && entry.productionCycle === previousCycle && entry.cycleKnown !== false && entry.confirmed === true
+            && entry.originalRecordedAt === record.completedAt))){
+          return { ok:false, status:'delivery-record-mismatch', needsCheck:true, orderId, order:liveOrder };
+        }
+      }
       const nextRevision = normalizeLifecycleRevision(liveOrder.statusRevision || liveData.statusRevision) + 1;
       const requestedReopenStage = normalizeLiveOrderWorkStage(req.reopenWorkStage);
       const reopenStage = requestedReopenStage && requestedReopenStage !== 'DONE' ? requestedReopenStage : 'PRODUCTION_WAITING';
@@ -69018,7 +69048,11 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
             }else if(!belongsToCurrentDate){
               return;
             }
-            const signature = writeSignature ? `${change.type === 'removed' ? 'removed' : 'present'}:${writeSignature}` : '';
+            // A server correction can restore identical contents after a delayed edit.
+            const commitTime = payload.orderUpdatedAtServer;
+            const version = Number.isInteger(commitTime?.seconds) && Number.isInteger(commitTime?.nanoseconds)
+              ? commitTime.seconds + ':' + commitTime.nanoseconds + ':' : '';
+            const signature = writeSignature ? `${change.type === 'removed' ? 'removed' : 'present'}:${version}${writeSignature}` : '';
             if(signature && appliedLiveOrderSignatures.get(orderId)?.signature === signature){
               if(verifiedRowsOnly) return;
               const local = currentOrders?.get(orderId);
@@ -69076,7 +69110,12 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
                 if(!prior || prior.closed || prior.sequence === currentSnapshotSequence) continue;
                 if(prior.removalTerminal === 'blocked') continue;
                 if(freshProof && prior.removalCheck === 'pending' && !prior.pendingPresence){
-                  prior.newAbsence = true;
+                  // Fence the first conflicting proof. A burst of identical empty
+                  // confirmations must let the replacement server read finish.
+                  if(prior.absenceFenced == null && prior.removalAttempts <= retryDelays.length){
+                    prior.absenceFenced = true;
+                    prior.newAbsence = true;
+                  }else prior.wakePending = true;
                   continue;
                 }
                 if(prior.pendingPresence && prior.removalTerminal === 'auth') prior.pendingPresence = false;
