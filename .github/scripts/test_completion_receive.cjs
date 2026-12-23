@@ -79,6 +79,7 @@ c.mergeOrderLiveDocumentIntoState({order:newest,orderUpdatedAtServer:stamp(7)});
 c.mergeOrderLiveDocumentIntoState({order:middle,orderUpdatedAtServer:stamp(5)});
 assert.equal(c.getOrderById('old').quantity,7);
 c.mergeOrderLiveDocumentIntoState(middle);
+assert.equal(c.getOrderById('old').quantity,7);
 c.mergeOrderLiveDocumentIntoState({order:newest,orderUpdatedAtServer:stamp(7)});
 assert.equal(c.getOrderById('old').quantity,7);
 pass('out-of-order intermediate edits cannot suppress a clean server correction');
@@ -235,6 +236,26 @@ async function removalReplay(){
     await c.receive(h.snapshot([]),true);await flush();assert.equal(reads,2);
     await c.receive(h.snapshot([]),true);await flush();assert.equal(reads,2);
     pass('independent server confirmation rechecks a terminal open result once, unlike a write ACK');
+  }
+  {
+    const h=pipeline(),c=h.c,old=h.state.get('old');
+    const guard={old:{status:'PICKUP_DONE',statusTime:2000}};
+    Object.assign(old,{status:'PICKUP_DONE',workStage:'DONE',completionCommitted:true});
+    Object.assign(c,{state:{orders:[old]},orderArchiveBlockedOrderIds:new Set(),getArchivedOrderMark:()=>false,
+      isOrderClosedStatus:o=>o.status==='PICKUP_DONE',getNormalizedOrderStatus:o=>o.status,
+      getOrderLiveQueueTimestamp:()=>2000,readClosedOrderLiveGuardMap:()=>guard,forgetClosedOrderLiveGuard:()=>delete guard.old,
+      isDetachedCarryoverOrder:()=>false,shouldRejectOpenOrderByRevivedGuard:()=>false,hasCompletedProductionTraceWithoutReopen:()=>false,
+      hasExplicitReopenAfterClosedLiveGuard:()=>false,safeJsonClone:o=>({...o}),orderTimestamp:()=>0});
+    vm.runInContext(['isServerSafeOpenOrder','isVerifiedNextReopen','shouldRejectOpenOrderByClosedLiveGuard','mergeOrderLiveDocumentIntoState'].map(fn).join('\n'),c);
+    const row={...h.row('old','PRODUCTION_WAITING',2,2),reopenedAt:'2026-12-23T01:00:00Z',productionCycle:2};
+    assert(!c.isServerSafeOpenOrder({...row}));
+    assert(!c.isServerSafeOpenOrder({...row,productionCycle:1},true));
+    c.orderArchiveBlockedOrderIds.add('old');assert(!c.isServerSafeOpenOrder(row,true));
+    c.orderArchiveBlockedOrderIds.clear();guard.old.statusTime=2500;assert(!c.isServerSafeOpenOrder(row,true));
+    guard.old.statusTime=2000;assert(c.isServerSafeOpenOrder(row,true));
+    assert.equal(c.mergeOrderLiveDocumentIntoState(row).updated,1);
+    assert(!guard.old);assert.equal(c.state.orders[0].productionCycle,2);
+    pass('only a verified next cycle with matching previous closure can reconcile skew, never an archive');
   }
   for(const reason of ['auth','blocked']){
     const h=pipeline(),c=h.c;let reads=0;

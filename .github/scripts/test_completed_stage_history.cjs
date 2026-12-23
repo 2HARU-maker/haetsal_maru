@@ -96,6 +96,8 @@ async function transaction(){
    assert.equal((await retry()).status,allowed?'stage-updated':'delivery-record-mismatch');
    order.stageCompletions.push({productionCycle:2,stage:'PRODUCTION',confirmed:true,completedAt:at});
    assert.equal((await retry()).status,'delivery-record-mismatch');assert.equal(writes-before,allowed?4:0);
+   order.productionCompleted=false;order.productionCompletedAt='';
+   assert.equal((await retry()).status,'delivery-record-mismatch');assert.equal(writes-before,allowed?4:0);
  }
  c.runTransaction=async(_db,run)=>run({get:async ref=>({exists:()=>ref==='delivery-tx',data:()=>({data:record})}),set:()=>{throw Error('unverified replacement')}});
  r=await c.updateLiveOrderStageByTransaction({orderId:'tx',productionCycle:2,baseStageRevision:9,expectedStage:'PRODUCTION_WAITING',targetStage:'DELIVERY_WAITING',productionCompleted:true,order});

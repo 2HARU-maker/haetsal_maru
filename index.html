@@ -21721,6 +21721,19 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
       return !!(reopenedTime && Number(guardTime || 0) && reopenedTime > Number(guardTime || 0));
     }
 
+    // Only a server-backed open-query row may override the prior cycle's clock.
+    // A guard with a different identity or time is not attributable to this close.
+    function isVerifiedNextReopen(order, prior, mark){
+      if(!order?.reopenedAt || !isServerSafeOpenOrder.confirmedReopens?.has(order)
+        || !prior || !isOrderClosedStatus(prior) || getNormalizedOrderStatus(prior) === 'CANCELLED'
+        || String(order.id) !== String(prior.id) || !isOrderOpenStatus(order)) return false;
+      return normalizeOrderProductionCycle(order.productionCycle) === normalizeOrderProductionCycle(prior.productionCycle) + 1
+        && normalizeOrderStatusRevision(order.statusRevision) > normalizeOrderStatusRevision(prior.statusRevision)
+        && normalizeOrderStageRevision(order.stageRevision) > normalizeOrderStageRevision(prior.stageRevision)
+        && (!mark || (mark.status === getNormalizedOrderStatus(prior)
+          && Number(mark.statusTime) === getOrderLiveQueueTimestamp(prior)));
+    }
+
     function shouldRejectOpenOrderByClosedLiveGuard(remoteOrder, guards){
       if(!remoteOrder || typeof remoteOrder !== 'object') return false;
       if(isOrderClosedStatus(remoteOrder)) return false;
@@ -21730,7 +21743,8 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
       const mark = readClosedOrderLiveGuardMap(guards)[orderId];
       if(!mark) return false;
       const guardTime = Number(mark.statusTime || 0);
-      if(hasExplicitReopenAfterClosedLiveGuard(remoteOrder, guardTime)){
+      if(hasExplicitReopenAfterClosedLiveGuard(remoteOrder, guardTime)
+        || (remoteOrder.reopenedAt && isVerifiedNextReopen(remoteOrder,getOrderById(orderId),mark))){
         return false;
       }
       return true;
@@ -21760,7 +21774,10 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
       return true;
     }
 
-    function isServerSafeOpenOrder(order){
+    function isServerSafeOpenOrder(order, verifiedQuery=false){
+      if(verifiedQuery === true && order?.reopenedAt){
+        (isServerSafeOpenOrder.confirmedReopens ||= new WeakSet()).add(order);
+      }
       return !!(order && typeof order === 'object' && isOrderOpenStatus(order)
         && !shouldRejectOpenOrderByClosedLiveGuard(order) && !shouldRejectOpenOrderByRevivedGuard(order)
         && !hasCompletedProductionTraceWithoutReopen(order));
@@ -24091,8 +24108,10 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
         return { added:0, updated:0, count:0, order:null, sourceLabel, skippedStageRevisionRollback:true };
       }
       if(isOrderClosedStatus(localOrder) && isOrderOpenStatus(remoteOrder)){
-        rememberClosedOrderLiveGuard(localOrder, 'merge-live-document-local-closed');
-        if(shouldKeepLocalOrderDuringCloudSync(localOrder, remoteOrder)){
+        if(remoteOrder.reopenedAt && isVerifiedNextReopen(remoteOrder,localOrder)){
+          forgetClosedOrderLiveGuard(id, 'order-reopened');
+        }else if(shouldKeepLocalOrderDuringCloudSync(localOrder, remoteOrder)){
+          rememberClosedOrderLiveGuard(localOrder, 'merge-live-document-local-closed');
           return { added:0, updated:0, count:0, order:null, sourceLabel, skippedClosedRollback:true };
         }
       }
@@ -24114,7 +24133,9 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
       const earlierEdit = !awaitingEdit && differentEdit && (
         (proof?.displaced && proof.displaced === remoteOrder.orderEditOperationId)
         || (localOrder.orderEditOperationId && !remoteOrder.orderEditOperationId && !remoteOrder.editedAt));
-      const olderContent = sameCycle && (earlierEdit || orderByCommit < 0 ||
+      const unprovenEdit = differentEdit && !awaitingEdit && proof?.commit && !commit
+        && !(remoteTimestamp && remoteTimestamp > localTimestamp);
+      const olderContent = sameCycle && (earlierEdit || unprovenEdit || orderByCommit < 0 ||
         (!orderByCommit && remoteTimestamp && localTimestamp && remoteTimestamp < localTimestamp));
       if(olderContent && normalizeOrderStageRevision(remoteOrder.stageRevision) <= normalizeOrderStageRevision(localOrder.stageRevision)){
         return { added:0, updated:0, count:0, order:null, sourceLabel };
@@ -60990,10 +61011,10 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
         // Older releases kept the previous cycle's production flags on reopen.
         // Require an explicit current waiting stage and no receipt in this cycle.
         && (!hasDeliveryProductionCompletion || (storedStage === 'PRODUCTION_WAITING'
-          && currentStage === storedStage && recordsDeliveryProductionCompletion
-          && !liveOrder.stageCompletions.some(entry => entry &&
-            (entry.stage === 'PRODUCTION' || entry.stage === 'DELIVERY')
-            && Number(entry.productionCycle) === liveCycle)))
+          && currentStage === storedStage && recordsDeliveryProductionCompletion))
+        && !liveOrder.stageCompletions.some(entry => entry &&
+          (entry.stage === 'PRODUCTION' || entry.stage === 'DELIVERY')
+          && Number(entry.productionCycle) === liveCycle)
         && liveOrder.stageCompletions.some(entry => entry && entry.stage === 'DELIVERY'
           && entry.productionCycle === liveCycle - 1 && entry.cycleKnown !== false && entry.confirmed === true
           // Delivery slot and receipt were written atomically using the same client time.
@@ -68274,7 +68295,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
         }
         return !!(window.OrderModule
           && typeof window.OrderModule.canAcceptCloudOrder === 'function'
-          && window.OrderModule.canAcceptCloudOrder(order));
+          && window.OrderModule.canAcceptCloudOrder(order, liveQueryGeneration > 0));
       });
     }
 
