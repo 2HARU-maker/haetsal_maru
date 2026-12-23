@@ -11754,6 +11754,81 @@ window.HaetsalViewRestore = (function(){
   .wc-dialog .wc-actions button{padding-block:4px}
 }
 </style>
+<style id="v1-workbench-23">
+/* Use the dashboard's available width, including when an operator has no sidebar.
+   Override the legacy compact workbench rules locally; preserve the single scroll owner. */
+#order-screen.active .page-dashboard.dashboard-orders-tab-active .dashboard-orders{
+  width:100%; max-width:none; min-width:0; flex:1 1 auto; box-sizing:border-box;
+}
+#order-screen.active .page-dashboard.dashboard-orders-tab-active .main-col{
+  min-width:0; max-width:none; width:100%;
+}
+#order-screen.active .dashboard-orders-tab-active :is(.order-list-large,.main-card,.order-queue-head,.order-work-main,.order-work-items){
+  min-width:0; max-width:100%; box-sizing:border-box;
+}
+#order-screen.active .dashboard-orders-tab-active .order-queue-head{flex-wrap:wrap;gap:8px}
+#order-screen.active .dashboard-orders-tab-active .order-work-card .order-work-name{
+  font-size:19px !important; white-space:normal !important; overflow-wrap:anywhere;
+}
+#order-screen.active .dashboard-orders-tab-active .order-work-card .order-work-seq{font-size:26px !important}
+#order-screen.active .dashboard-orders-tab-active .order-work-card .order-item-line-main{font-size:20px !important}
+#order-screen.active .dashboard-orders-tab-active .order-work-card :is(.order-work-total,.line-qty){font-size:21px !important}
+#order-screen.active .dashboard-orders-tab-active .order-work-card :is(.order-work-name .dept,.order-item-tumbler-info,.order-work-time-inline,.order-work-tag,.order-item-request-info,.order-row-memo-large){
+  font-size:15px !important; white-space:normal !important; overflow-wrap:anywhere; max-height:none !important; line-height:1.3 !important;
+}
+#order-screen.active .dashboard-orders-tab-active .order-work-card .order-work-complete .btn{
+  font-size:18px !important; line-height:1.3 !important; white-space:normal !important; height:auto !important;
+}
+#order-screen.active .dashboard-orders-tab-active .order-work-complete .btn :is(.order-complete-count,.order-complete-label),
+#order-screen.active .dashboard-orders-tab-active .order-queue-filter-btn{font-size:16px !important}
+#order-screen.active .page-dashboard.dashboard-orders-tab-active .sidebar .mini-card:nth-child(2) .summary-mini .box .muted{
+  font-size:16px !important; white-space:normal !important; line-height:1.25 !important; overflow-wrap:anywhere;
+}
+#order-screen.active .page-dashboard.dashboard-orders-tab-active .sidebar .mini-card:nth-child(3) .summary-mini .toggle-title,
+#order-screen.active .page-dashboard.dashboard-orders-tab-active .sidebar .mini-card h3,
+#order-screen.active .page-dashboard.dashboard-orders-tab-active .sidebar .mini-card:first-child .btn{
+  font-size:14px !important; line-height:1.25 !important; white-space:normal !important; height:auto !important;
+}
+@media (min-width:721px) and (max-width:1024px) and (orientation:landscape){
+  #order-screen.active .page-dashboard.dashboard-orders-tab-active .sidebar{
+    grid-template-columns:minmax(0,1fr) minmax(0,3fr) minmax(0,3fr) !important;
+  }
+  #order-screen.active .page-dashboard.dashboard-orders-tab-active .sidebar .mini-card:nth-child(-n+3){
+    display:flex !important; flex-direction:column; justify-content:center; align-items:stretch !important;
+  }
+}
+#adminUsersTableWrap .admin-user-identity .admin-user-name{font-size:18px}
+#adminUsersTableWrap .admin-user-identity{white-space:normal;overflow-wrap:anywhere}
+#adminUsersTableWrap .admin-user-identity :is(.admin-user-dept,.admin-user-nickname),
+#adminUsersTableWrap .status-chip{font-size:14px}
+#adminUsersTableWrap .admin-user-detail-btn{font-size:16px;min-height:44px}
+#order-screen .done-item .done-main{font-size:16px;min-width:0;overflow-wrap:anywhere}
+#order-screen .done-item .done-seq{font-size:24px}
+#order-screen :is(.summary-dashboard-label,.summary-dashboard-sub){font-size:16px}
+#order-screen .modal-card :is(.summary-row,.field label,.coupon-ledger-summary-main){font-size:16px}
+@media (min-width:721px){
+  /* Resolve the conflicting two-area and three-track tablet rules. */
+  #order-screen.active .page-dashboard.dashboard-orders-tab-active .dashboard-orders .order-work-card{
+    grid-template-areas:"left main complete" !important;
+    grid-template-columns:clamp(156px,18%,240px) minmax(0,1fr) clamp(100px,12%,136px) !important;
+    align-items:stretch;
+  }
+  #order-screen.active .dashboard-orders-tab-active .order-work-card > .order-work-main{grid-area:main !important}
+  #order-screen.active .dashboard-orders-tab-active .order-work-card > .order-work-left{grid-area:left !important; min-width:0}
+  #order-screen.active .dashboard-orders-tab-active .order-work-card > .order-work-complete{grid-area:complete !important}
+}
+#order-screen.active .dashboard-orders-tab-active .order-work-card .order-work-complete .btn .order-complete-label{font-size:20px !important}
+#order-screen.active .dashboard-orders-tab-active .order-work-card .order-item-line-list-work :is(.order-item-request-info,.order-item-tumbler-info),
+#order-screen.active .dashboard-orders-tab-active .order-work-card .order-row-memo-large{font-size:18px !important}
+#order-screen.active .dashboard-orders-tab-active .order-work-card .order-work-sub-actions button{font-size:15px !important;min-height:38px !important}
+#order-screen.active .page-dashboard.dashboard-orders-tab-active .dashboard-tabs button{font-size:16px !important}
+#order-screen.active .page-dashboard.dashboard-orders-tab-active .status-chip,
+#order-screen.active .page-dashboard.dashboard-orders-tab-active .sidebar .mini-card .table-sub{font-size:14px !important;white-space:normal !important}
+#order-screen.active .dashboard-orders-tab-active .order-work-card .order-work-left .order-work-name{max-height:none !important; overflow:visible !important}
+#order-screen.active .page-dashboard .done-item .status-chip{font-size:14px}
+#order-screen.active .page-dashboard .done-item button.btn{font-size:15px !important}
+#order-screen.active .page-dashboard .done-item .done-main .table-sub{font-size:15px}
+</style>
 </head>
 <body>
 <section id="view-restore-screen" aria-labelledby="view-restore-title">
@@ -12316,8 +12391,8 @@ window.HaetsalFullscreen = (function(){
 </script>
 <script>
 window.HaetsalRuntimeGuard = (function(){
-  const APP_BUILD_NUMBER = 202612222026;
-  const APP_BUILD_LABEL = '20261222_2026';
+  const APP_BUILD_NUMBER = 202612232037;
+  const APP_BUILD_LABEL = '20261223_2037';
   const WRITE_SCHEMA_VERSION = 5;
   const IDLE_LIMIT_MS = 3 * 60 * 60 * 1000;
   const realtimeUnsubscribers = new Set();
@@ -16398,6 +16473,8 @@ window.HaetsalSharedStore = (function(){
     }
 
     function hasConfirmedDeliveryProductionCompletion(order){
+      // Keep the repair action until the fields required by delivery completion
+      // and the current Firestore Rules are present. A history row alone cannot authorize it.
       return !!(order && (order.productionCompleted === true || order.productionCompletedAt));
     }
 
@@ -16464,6 +16541,21 @@ window.HaetsalSharedStore = (function(){
       if(authority.status === 'partial') return `표시 ${value}건`;
       if(authority.status === 'error') return value ? `확인 불가 · 마지막 표시 ${value}건` : '확인 불가';
       return value ? `확인 중 · 표시 ${value}건` : '확인 중';
+    }
+
+    // Only labels change on a cache transition. Keep the active cards and touch targets.
+    function refreshCachedQueueNotice(){
+      const head = app.querySelector('.order-queue-head');
+      const notice = head?.nextElementSibling;
+      const labels = head?.querySelectorAll('[data-queue-count]');
+      if(!notice?.hasAttribute('data-queue-notice') || labels?.length !== 4) return false;
+      for(const label of labels){
+        const count = getOrderQueueCountLabel(label.dataset.queueCount);
+        label.textContent = label.dataset.prefix ? label.dataset.prefix + count.replace(/건$/, '') : count;
+      }
+      notice.textContent = getOrderQueueAuthorityMessage();
+      notice.hidden = !notice.textContent;
+      return true;
     }
 
     function getOrderQueueEmptyMessage(filter){
@@ -21629,6 +21721,19 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
       return !!(reopenedTime && Number(guardTime || 0) && reopenedTime > Number(guardTime || 0));
     }
 
+    // Only a server-backed open-query row may override the prior cycle's clock.
+    // A guard with a different identity or time is not attributable to this close.
+    function isVerifiedNextReopen(order, prior, mark){
+      if(!order?.reopenedAt || !isServerSafeOpenOrder.confirmedReopens?.has(order)
+        || !prior || !isOrderClosedStatus(prior) || getNormalizedOrderStatus(prior) === 'CANCELLED'
+        || String(order.id) !== String(prior.id) || !isOrderOpenStatus(order)) return false;
+      return normalizeOrderProductionCycle(order.productionCycle) === normalizeOrderProductionCycle(prior.productionCycle) + 1
+        && normalizeOrderStatusRevision(order.statusRevision) > normalizeOrderStatusRevision(prior.statusRevision)
+        && normalizeOrderStageRevision(order.stageRevision) > normalizeOrderStageRevision(prior.stageRevision)
+        && (!mark || (mark.status === getNormalizedOrderStatus(prior)
+          && Number(mark.statusTime) === getOrderLiveQueueTimestamp(prior)));
+    }
+
     function shouldRejectOpenOrderByClosedLiveGuard(remoteOrder, guards){
       if(!remoteOrder || typeof remoteOrder !== 'object') return false;
       if(isOrderClosedStatus(remoteOrder)) return false;
@@ -21638,7 +21743,8 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
       const mark = readClosedOrderLiveGuardMap(guards)[orderId];
       if(!mark) return false;
       const guardTime = Number(mark.statusTime || 0);
-      if(hasExplicitReopenAfterClosedLiveGuard(remoteOrder, guardTime)){
+      if(hasExplicitReopenAfterClosedLiveGuard(remoteOrder, guardTime)
+        || (remoteOrder.reopenedAt && isVerifiedNextReopen(remoteOrder,getOrderById(orderId),mark))){
         return false;
       }
       return true;
@@ -21668,7 +21774,10 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
       return true;
     }
 
-    function isServerSafeOpenOrder(order){
+    function isServerSafeOpenOrder(order, verifiedQuery=false){
+      if(verifiedQuery === true && order?.reopenedAt){
+        (isServerSafeOpenOrder.confirmedReopens ||= new WeakSet()).add(order);
+      }
       return !!(order && typeof order === 'object' && isOrderOpenStatus(order)
         && !shouldRejectOpenOrderByClosedLiveGuard(order) && !shouldRejectOpenOrderByRevivedGuard(order)
         && !hasCompletedProductionTraceWithoutReopen(order));
@@ -21812,7 +21921,10 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
         ids:nextIds,
         hiddenIds:nextHiddenIds
       };
-      if(changed && isDashboardView() && opts.deferRender !== true) renderAfterRemoteOrderSync('오늘 주문 실시간 목록 정합성 반영');
+      if(changed && isDashboardView() && opts.deferRender !== true){
+        if(opts.metadataOnly && sameDate && nextComplete && refreshCachedQueueNotice()) return true;
+        renderAfterRemoteOrderSync('오늘 주문 실시간 목록 정합성 반영');
+      }
       return changed;
     }
 
@@ -23949,6 +24061,13 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
       if(!remoteOrder || isDetachedCarryoverOrder(remoteOrder)) return { added:0, updated:0, count:0, order:null, sourceLabel };
       const id = String(remoteOrder.id || '');
       if(!id) return { added:0, updated:0, count:0, order:null, sourceLabel };
+      // Reject a late terminal snapshot before it can install a closed guard on a newer cycle.
+      const indexBefore = Array.isArray(state.orders) ? state.orders.findIndex(o => o && String(o.id) === id) : -1;
+      const prior = indexBefore >= 0 ? state.orders[indexBefore] : null;
+      if(prior && (normalizeOrderProductionCycle(remoteOrder.productionCycle) < normalizeOrderProductionCycle(prior.productionCycle)
+        || normalizeOrderStatusRevision(remoteOrder.statusRevision) < normalizeOrderStatusRevision(prior.statusRevision))){
+        return { added:0, updated:0, count:0, order:null, sourceLabel, skippedStatusRevisionRollback:true };
+      }
       if(isOrderClosedStatus(remoteOrder)){
         rememberClosedOrderLiveGuard(remoteOrder, 'merge-live-document-closed');
         pruneClosedOrderFromLocalLiveSources(remoteOrder, 'merge-live-document-closed-prune');
@@ -23961,9 +24080,17 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
       }
       if(!Array.isArray(state.orders)) state.orders = [];
       const remoteTimestamp = getOrderLiveQueueTimestamp(remoteOrder);
-      const existingIndex = state.orders.findIndex(order => String((order && order.id) || '') === id);
+      // The outer server timestamp advances on edits even when stage, revision,
+      // and status time do not. Never rank operations by the operator's clock.
+      const history = mergeOrderLiveDocumentIntoState.editProofs
+        || (mergeOrderLiveDocumentIntoState.editProofs = new WeakMap());
+      const stamp = value?.order && value.orderUpdatedAtServer;
+      const commit = Number.isInteger(stamp?.seconds) && Number.isInteger(stamp?.nanoseconds)
+        ? [stamp.seconds, stamp.nanoseconds] : null;
+      const existingIndex = isOrderClosedStatus(remoteOrder) ? state.orders.findIndex(order => String((order && order.id) || '') === id) : indexBefore;
       if(existingIndex < 0){
         const cloned = safeJsonClone(remoteOrder);
+        if(commit) history.set(cloned,{commit});
         state.orders.push(cloned);
         state.orders.sort((a,b) => new Date(orderTimestamp(a) || a.timestamp || 0) - new Date(orderTimestamp(b) || b.timestamp || 0));
         return { added:1, updated:0, count:1, order:cloned, sourceLabel };
@@ -23973,7 +24100,7 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
       const remoteRevision = normalizeOrderStatusRevision(remoteOrder && remoteOrder.statusRevision);
       const localCycle = normalizeOrderProductionCycle(localOrder && localOrder.productionCycle);
       const remoteCycle = normalizeOrderProductionCycle(remoteOrder && remoteOrder.productionCycle);
-      if(isOrderClosedStatus(localOrder) && isOrderOpenStatus(remoteOrder) && (remoteRevision < localRevision || remoteCycle < localCycle || localOrder.completionCommitted === true)){
+      if(isOrderClosedStatus(localOrder) && isOrderOpenStatus(remoteOrder) && (remoteRevision < localRevision || remoteCycle < localCycle || (localOrder.completionCommitted === true && !(remoteCycle > localCycle && remoteRevision > localRevision && remoteOrder.reopenedAt)))){
         rememberClosedOrderLiveGuard(localOrder, 'merge-live-document-local-completion-committed');
         return { added:0, updated:0, count:0, order:null, sourceLabel, skippedStatusRevisionRollback:true };
       }
@@ -23981,20 +24108,54 @@ function createOrderSafetyBackupPayload(sourceData, reason='auto', prepared){
         return { added:0, updated:0, count:0, order:null, sourceLabel, skippedStageRevisionRollback:true };
       }
       if(isOrderClosedStatus(localOrder) && isOrderOpenStatus(remoteOrder)){
-        rememberClosedOrderLiveGuard(localOrder, 'merge-live-document-local-closed');
-        if(shouldKeepLocalOrderDuringCloudSync(localOrder, remoteOrder)){
+        if(remoteOrder.reopenedAt && isVerifiedNextReopen(remoteOrder,localOrder)){
+          forgetClosedOrderLiveGuard(id, 'order-reopened');
+        }else if(shouldKeepLocalOrderDuringCloudSync(localOrder, remoteOrder)){
+          rememberClosedOrderLiveGuard(localOrder, 'merge-live-document-local-closed');
           return { added:0, updated:0, count:0, order:null, sourceLabel, skippedClosedRollback:true };
         }
       }
       const localTimestamp = getOrderLiveQueueTimestamp(localOrder);
       const remoteIsClosed = isOrderClosedStatus(remoteOrder);
-      if(remoteIsClosed && hasExplicitReopenAfterClosedLiveGuard(localOrder, remoteTimestamp)){
+      if(remoteIsClosed && remoteCycle === localCycle && remoteRevision === localRevision
+        && hasExplicitReopenAfterClosedLiveGuard(localOrder, remoteTimestamp)){
         return { added:0, updated:0, count:0, order:null, sourceLabel, skippedReopenedAfterClosed:true };
       }
-      if(!remoteIsClosed && remoteTimestamp && localTimestamp && remoteTimestamp < localTimestamp){
+      // The editor installs a changed order only after a confirmed transaction.
+      // Never use an in-flight edit as evidence against a clean server snapshot.
+      const pending = state.pendingOrderEdit;
+      const awaitingEdit = pending && !pending.confirmed && pending.request?.operationId === localOrder.orderEditOperationId;
+      const proof = history.get(localOrder);
+      const sameCycle = !remoteIsClosed && remoteCycle === localCycle && remoteRevision === localRevision;
+      const differentEdit = localOrder.orderEditOperationId !== remoteOrder.orderEditOperationId;
+      const orderByCommit = commit && proof?.commit
+        ? (commit[0] - proof.commit[0] || commit[1] - proof.commit[1]) : 0;
+      const earlierEdit = !awaitingEdit && differentEdit && (
+        (proof?.displaced && proof.displaced === remoteOrder.orderEditOperationId)
+        || (localOrder.orderEditOperationId && !remoteOrder.orderEditOperationId && !remoteOrder.editedAt));
+      const unprovenEdit = differentEdit && !awaitingEdit && proof?.commit && !commit
+        && !(remoteTimestamp && remoteTimestamp > localTimestamp);
+      const olderContent = sameCycle && (earlierEdit || unprovenEdit || orderByCommit < 0 ||
+        // Without prior commit evidence, a newer confirmed stage can carry
+        // the first post-reopen edit even when the operator's clock is behind.
+        (!orderByCommit && remoteTimestamp && localTimestamp && remoteTimestamp < localTimestamp
+          && !(commit && !proof?.commit && normalizeOrderStageRevision(remoteOrder.stageRevision) > normalizeOrderStageRevision(localOrder.stageRevision))));
+      if(olderContent && normalizeOrderStageRevision(remoteOrder.stageRevision) <= normalizeOrderStageRevision(localOrder.stageRevision)){
         return { added:0, updated:0, count:0, order:null, sourceLabel };
       }
-      const merged = { ...localOrder, ...safeJsonClone(remoteOrder) };
+      // A stage advance proves progress, not the freshness of an older item list.
+      const merged = { ...localOrder };
+      if(olderContent){
+        for(const key of ['workStage','stageRevision','stageUpdatedAt','stageUpdatedBy','stageCompletions',
+          'productionCompleted','productionCompletedAt','productionCompletedBy']){
+          if(Object.prototype.hasOwnProperty.call(remoteOrder,key)) merged[key] = safeJsonClone(remoteOrder[key]);
+        }
+      }else Object.assign(merged,safeJsonClone(remoteOrder));
+      if(olderContent && proof) history.set(merged, proof);
+      else if(commit || (sameCycle && proof && !differentEdit)){
+        history.set(merged, { commit:commit || proof?.commit,
+          displaced:sameCycle && !differentEdit ? proof?.displaced : null });
+      }
       state.orders[existingIndex] = merged;
       state.orders.sort((a,b) => new Date(orderTimestamp(a) || a.timestamp || 0) - new Date(orderTimestamp(b) || b.timestamp || 0));
       return { added:0, updated:1, count:1, order:merged, sourceLabel };
@@ -36201,8 +36362,31 @@ body.mobile-tablet-device .pos-keyboard-btn{
             && getOrderLiveQueueTimestamp(stagedOrder) < getOrderLiveQueueTimestamp(current))){
           return current;
         }
-        state.orders[index] = { ...state.orders[index], ...stagedOrder };
-        applied = state.orders[index];
+        const history = sameLifecycle && typeof mergeOrderLiveDocumentIntoState === 'function'
+          ? (mergeOrderLiveDocumentIntoState.editProofs ||= new WeakMap()) : null;
+        const proof = history?.get(current);
+        const changedEdit = current.orderEditOperationId !== stagedOrder.orderEditOperationId;
+        // In an already-stage response this is the transaction's actual server
+        // version. For a new stage it is the lower bound read by that transaction.
+        const stamp = order.updatedAtServer;
+        const commit = Number.isInteger(stamp?.seconds) && Number.isInteger(stamp?.nanoseconds)
+          ? [stamp.seconds, stamp.nanoseconds] : null;
+        const older = commit && proof?.commit && (commit[0] - proof.commit[0] || commit[1] - proof.commit[1]) < 0;
+        if((older || (changedEdit && proof?.displaced && proof.displaced === stagedOrder.orderEditOperationId))
+          && isOrderOpenStatus(stagedOrder)){
+          const progress = mergeOrderLiveDocumentIntoState({order:stagedOrder,orderUpdatedAtServer:stamp}, sourceLabel);
+          if(!progress.updated) return current;
+          applied = progress.order;
+        }else{
+          state.orders[index] = { ...current, ...stagedOrder };
+          applied = state.orders[index];
+          if(history){
+            const displaced = changedEdit
+              ? (baseOrder && editKey(current) === editKey(baseOrder) ? current.orderEditOperationId : null)
+              : proof?.displaced;
+            history.set(applied,{commit:commit || proof?.commit, displaced});
+          }
+        }
       }else{
         state.orders.push(stagedOrder);
         applied = stagedOrder;
@@ -42912,23 +43096,62 @@ body.mobile-tablet-device .pos-keyboard-btn{
         return;
       }
       try{
+        const session = getReadyDeliverySession();
         const result = await window.HaetsalLiveOrderDocs.reopenOrder({
           orderId:String(order.id || orderId || ''),
           actor:getCurrentActorLabel(),
+          expectedCycle:normalizeOrderProductionCycle(order.productionCycle),
+          expectedRevision:normalizeOrderStatusRevision(order.statusRevision),
           reopenWorkStage:orderNeedsMeasurement(order) ? 'MEASURE_WAITING' : 'PRODUCTION_WAITING'
         });
-        const resultStatus = String((result && result.status) || '');
-        if(result && result.order){
-          Object.assign(order, safeJsonClone(result.order));
+        if(session !== getReadyDeliverySession()) return;
+        const current = getOrderById(orderId);
+        if(!current || !result || !result.order || String(result.order.id) !== String(orderId) || !canApplyOrderLifecycleResult(result.order)
+          || (normalizeOrderStageRevision(current.stageRevision) > normalizeOrderStageRevision(result.order.stageRevision)
+            && !(result.ok && result.status === 'reopened' && isOrderOpenStatus(current)
+              && normalizeOrderProductionCycle(current.productionCycle) === normalizeOrderProductionCycle(result.order.productionCycle)
+              && normalizeOrderStatusRevision(current.statusRevision) === normalizeOrderStatusRevision(result.order.statusRevision)))){
+          showMessage('주문 상태 확인 필요: 서버의 최신 주문 상태를 확인해주세요.');
+          return;
         }
-        if(result && (result.ok || resultStatus === 'reopened' || resultStatus === 'already-open')){
+        if((result.status === 'stale-cycle' || result.status === 'cancelled') && isOrderClosedStatus(result.order)){
+          // A later cycle may already be closed and absent from the open query.
+          // Reconcile only its verified state. Never replay the original command.
+          if(normalizeOrderProductionCycle(result.order.productionCycle) > normalizeOrderProductionCycle(current.productionCycle)
+            || normalizeOrderStatusRevision(result.order.statusRevision) > normalizeOrderStatusRevision(current.statusRevision)){
+            receiveOrderLiveDocuments([result.order], 'order-reopened-stale-cycle');
+          }
+          showMessage('주문 상태 확인 필요: 서버의 최신 주문 상태를 확인해주세요.');
+          return;
+        }
+        if(result.ok && result.status === 'already-open'){
+          // Another operator won this transaction. Only adopt an explicit, newer cycle;
+          // do not emit a second reopen, save, or replace edits in this cycle.
+          if(isOrderOpenStatus(result.order)
+            && result.order.reopenedAt && normalizeOrderProductionCycle(result.order.productionCycle) > normalizeOrderProductionCycle(current.productionCycle)
+            && normalizeOrderStatusRevision(result.order.statusRevision) > normalizeOrderStatusRevision(current.statusRevision)){
+            // The transaction verified the higher cycle and revision. A stale local
+            // completion timestamp must not reinstall the previous cycle's guard.
+            Object.assign(current, safeJsonClone(result.order));
+            forgetClosedOrderLiveGuard(orderId, 'order-reopened');
+            render();
+          }
+          showMessage('주문 상태 확인 필요: 서버의 최신 주문 상태를 확인해주세요.');
+          return;
+        }
+        if(result.ok && result.status === 'reopened'){
+          // The listener can install this transition and a later edit before this ACK.
+          if(normalizeOrderProductionCycle(current.productionCycle) < normalizeOrderProductionCycle(result.order.productionCycle)
+            || normalizeOrderStatusRevision(current.statusRevision) < normalizeOrderStatusRevision(result.order.statusRevision)){
+            Object.assign(current, safeJsonClone(result.order));
+          }
           forgetClosedOrderLiveGuard(order.id, 'order-reopened');
           addAuditLog('ORDER_REOPENED', {
-            userId: order.userId,
-            orderId: order.id,
-            qty: Number(getOrderTotalQuantity(order) || 0),
-            status: order.status,
-            deliveryType: order.deliveryType || 'PICKUP'
+            userId: current.userId,
+            orderId: current.id,
+            qty: Number(getOrderTotalQuantity(current) || 0),
+            status: current.status,
+            deliveryType: current.deliveryType || 'PICKUP'
           });
           saveData({ reason:'order-reopened-transaction-confirmed' });
           render();
@@ -44118,6 +44341,18 @@ body.mobile-tablet-device .pos-keyboard-btn{
         if(editing){ if(oldNode.value !== editingValue) oldNode.value = editingValue; return oldNode; }
         const oldChildren = Array.from(oldNode.childNodes), keyed = new Map();
         for(const child of oldChildren){ const k = nodeKey(child); if(k) keyed.set(k,child); }
+        // A departing card would otherwise keep the cursor at the old position and
+        // move every surviving card. Use only the already filtered render output.
+        if(oldNode.classList.contains('order-list-large') && newNode.classList.contains('order-list-large')
+          && oldNode.childElementCount > newNode.childElementCount){
+          const remaining = new Set(Array.from(newNode.children, nodeKey));
+          for(const [key, child] of keyed){
+            if(!key.startsWith('order:') || remaining.has(key) || !child.classList.contains('order-work-card')) continue;
+            const gap = child.nextSibling;
+            child.remove();
+            if(gap?.nodeType === 3 && !gap.nodeValue.trim()) gap.remove();
+          }
+        }
         const used = new Set();
         let cursor = oldNode.firstChild;
         for(const fresh of Array.from(newNode.childNodes)){
@@ -46441,15 +46676,15 @@ body.mobile-tablet-device .pos-keyboard-btn{
                   ${isCarryoverOrderAuthorized() && activeOrderFilter !== 'DELIVERY' ? renderCarryoverOrderRecoverySection() : ''}
                   <div class="main-card">
                     <div class="section-head order-queue-head">
-                      <h2>${activeOrderFilter === 'DELIVERY' ? '🚚 배달 현황' : '🔔 제작 대기중'} <span class="pill rose">${getOrderQueueCountLabel(visibleActiveOrders.length)}</span></h2>
+                      <h2>${activeOrderFilter === 'DELIVERY' ? '🚚 배달 현황' : '🔔 제작 대기중'} <span class="pill rose" data-queue-count="${visibleActiveOrders.length}">${getOrderQueueCountLabel(visibleActiveOrders.length)}</span></h2>
                       <div class="order-queue-filter-row">
-                        <button class="order-queue-filter-btn ${activeOrderFilter === 'ALL' ? 'active' : ''}" data-action="set-order-queue-filter" data-value="ALL">전체 ${getOrderQueueCountLabel(productionPendingOrders.length).replace(/건$/, '')}</button>
-                        <button class="order-queue-filter-btn ${activeOrderFilter === 'MEASURE' ? 'active' : ''}" data-action="set-order-queue-filter" data-value="MEASURE">계량 대기중 ${getOrderQueueCountLabel(measurePendingOrders.length).replace(/건$/, '')}</button>
-                        <button class="order-queue-filter-btn ${activeOrderFilter === 'DELIVERY' ? 'active' : ''}" data-action="set-order-queue-filter" data-value="DELIVERY">배달 현황 ${getOrderQueueCountLabel(deliveryPendingOrders.length).replace(/건$/, '')}</button>
+                        <button class="order-queue-filter-btn ${activeOrderFilter === 'ALL' ? 'active' : ''}" data-action="set-order-queue-filter" data-value="ALL" data-prefix="전체 " data-queue-count="${productionPendingOrders.length}">전체 ${getOrderQueueCountLabel(productionPendingOrders.length).replace(/건$/, '')}</button>
+                        <button class="order-queue-filter-btn ${activeOrderFilter === 'MEASURE' ? 'active' : ''}" data-action="set-order-queue-filter" data-value="MEASURE" data-prefix="계량 대기중 " data-queue-count="${measurePendingOrders.length}">계량 대기중 ${getOrderQueueCountLabel(measurePendingOrders.length).replace(/건$/, '')}</button>
+                        <button class="order-queue-filter-btn ${activeOrderFilter === 'DELIVERY' ? 'active' : ''}" data-action="set-order-queue-filter" data-value="DELIVERY" data-prefix="배달 현황 " data-queue-count="${deliveryPendingOrders.length}">배달 현황 ${getOrderQueueCountLabel(deliveryPendingOrders.length).replace(/건$/, '')}</button>
                         ${activeOrderFilter === 'DELIVERY' ? `<button class="order-queue-filter-btn ${state.deliveryQueueViewMode === 'LOCATION' ? 'active' : ''}" data-action="set-delivery-queue-view" data-value="LOCATION">장소별 보기</button><button class="order-queue-filter-btn ${state.deliveryQueueViewMode === 'ORDER' ? 'active' : ''}" data-action="set-delivery-queue-view" data-value="ORDER">접수순 보기</button>` : ''}
                       </div>
                     </div>
-                    ${visibleActiveOrders.length > 0 && queueAuthorityMessage ? `<div class="center muted" role="status">${escapeHtml(queueAuthorityMessage)}</div>` : ''}
+                    ${visibleActiveOrders.length > 0 ? `<div class="center muted" role="status" data-queue-notice ${queueAuthorityMessage ? "" : "hidden"}>${escapeHtml(queueAuthorityMessage)}</div>` : ''}
                     ${visibleActiveOrders.length === 0 ? `
                       <div class="center muted" role="status" style="padding:60px 20px;font-size:18px;font-weight:800">${getOrderQueueEmptyMessage(activeOrderFilter)}</div>
                     ` : `
@@ -60436,6 +60671,10 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       }
       const now = new Date().toISOString();
       const previousCycle = normalizeLifecycleCycle(liveOrder.productionCycle || liveData.productionCycle);
+      if((req.expectedCycle != null && req.expectedCycle !== previousCycle)
+        || (req.expectedRevision != null && req.expectedRevision !== normalizeLifecycleRevision(liveOrder.statusRevision || liveData.statusRevision))){
+        return { ok:false, status:'stale-cycle', needsCheck:true, order:liveOrder };
+      }
       const nextCycle = previousCycle + 1;
       const historyBaseOrder = { ...liveOrder, productionCycle:previousCycle };
       let stageCompletions = Array.isArray(liveOrder.stageCompletions) ? liveOrder.stageCompletions : [];
@@ -60448,26 +60687,56 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
         stageCompletions = appendOrderStageCompletion({ ...historyBaseOrder, stageCompletions }, entry.stage, entry.completedAt, entry.actor);
         const index = stageCompletions.length - 1;
         const receipt = stageCompletions[index] = { ...(existing || {}), ...stageCompletions[index] };
-        if(existing && JSON.stringify(existing.completedAt) !== JSON.stringify(entry.completedAt)
-          && !Object.prototype.hasOwnProperty.call(existing, 'originalRecordedAt')) receipt.originalRecordedAt = existing.completedAt;
+        // A synthesized history entry cannot authorize reuse of a delivery record.
+        if(entry.stage === 'DELIVERY' && (!existing || existing.confirmed === false || existing.cycleKnown === false)){
+          delete receipt.originalRecordedAt;
+        }else if(existing && (entry.stage === 'DELIVERY' || JSON.stringify(existing.completedAt) !== JSON.stringify(entry.completedAt))
+          && !Object.prototype.hasOwnProperty.call(existing, 'originalRecordedAt')) receipt.originalRecordedAt = existing.completedAt || '';
         if(entry.stage !== terminalStage) delete receipt.orderSnapshot;
         receipt.confirmed = true;
         receipt.cycleKnown = (existing && existing.cycleKnown) ?? (cycleKnown && entry.cycleKnown !== false);
+      }
+      if(liveStatus === 'DELIVERY_DONE'){
+        // A completed delivery slot cannot be reused without its original receipt.
+        // Reject before advancing the cycle, while the last valid state is still intact.
+        const slot = await transaction.get(getDeliveryRecordRef(orderId));
+        const record = slot.exists() ? getPayloadData(slot.data()) : null;
+        if(slot.exists() && !(record?.status === 'COMPLETED' && liveOrder.id === orderId && record.orderId === orderId
+          && (record.productionCycle == null || record.productionCycle === previousCycle)
+          && typeof record.completedAt === 'string' && Number.isFinite(Date.parse(record.completedAt))
+          && new Date(record.completedAt).toISOString() === record.completedAt
+          && stageCompletions.some(entry => entry && entry.stage === 'DELIVERY'
+            && entry.productionCycle === previousCycle && entry.cycleKnown !== false && entry.confirmed === true
+            && entry.originalRecordedAt === record.completedAt))){
+          return { ok:false, status:'delivery-record-mismatch', needsCheck:true, orderId, order:liveOrder };
+        }
       }
       const nextRevision = normalizeLifecycleRevision(liveOrder.statusRevision || liveData.statusRevision) + 1;
       const requestedReopenStage = normalizeLiveOrderWorkStage(req.reopenWorkStage);
       const reopenStage = requestedReopenStage && requestedReopenStage !== 'DONE' ? requestedReopenStage : 'PRODUCTION_WAITING';
       const nextStageRevision = normalizeLiveOrderStageRevision(liveOrder.stageRevision || liveData.stageRevision) + 1;
+      // merge:true keeps absent fields. Clear live markers on both levels, not the archived receipts.
+      const resetCompletion = {
+        productionCompleted:false, productionCompletedAt:'', productionCompletedBy:'',
+        completionRequestStatus:'', completionRequestMessage:'', completionRequestUpdatedAt:'',
+        completedAt:'', completedAtServer:null, completedAtServerIso:'',
+        processedAt:'', processedBy:'', processedAtServer:null, processedAtServerIso:'',
+        statusUpdatedAtServer:null, statusUpdatedAtServerIso:'', updatedAtServer:null, updatedAtServerIso:'',
+        orderProcessedAtServer:null, orderProcessedAtServerIso:'', orderCompletedAtServer:null, orderCompletedAtServerIso:'',
+        orderStatusUpdatedAtServer:null, orderStatusUpdatedAtServerIso:'', orderUpdatedAtServer:null, orderUpdatedAtServerIso:'',
+        completedDocSaved:false, completedDocKey:'', completedDocSavedAt:'', completedDocSaveState:'',
+        completedDocLastTriedAt:'', completedDocVerifiedAt:'', completedDocSaveError:'',
+        archivedDocSaved:false, archivedDocSavedAt:'', archivedDocKey:''
+      };
       const nextOrder = {
         ...liveOrder,
+        ...resetCompletion,
         stageCompletions,
         status:'PENDING',
         isOpen:true,
         workStage:reopenStage,
         stageRevision:nextStageRevision,
         stageUpdatedAt:now,
-        processedAt:'',
-        processedBy:'',
         reopenedAt:now,
         reopenedBy:String(req.actor || ''),
         statusUpdatedAt:now,
@@ -60480,6 +60749,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       const livePayload = {
         ...liveData,
         version:Math.max(3, Number(liveData.version || 3)),
+        ...resetCompletion,
         reason:'order-reopened-transaction',
         orderId,
         liveOrderDocId:makeLiveOrderDocId(orderId),
@@ -60497,7 +60767,15 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
         completionEventId:'',
         order:nextOrder
       };
-      transaction.set(liveRef, buildPayloadWithServerOrderTimes(livePayload, 'updated'), { merge:true });
+      const reopenedPayload = buildPayloadWithServerOrderTimes(livePayload, 'updated');
+      reopenedPayload.orderStatusUpdatedAtServer = serverTimestamp();
+      reopenedPayload.orderProcessedAtServer = null;
+      reopenedPayload.orderCompletedAtServer = null;
+      reopenedPayload.orderProcessedAtServerIso = '';
+      reopenedPayload.orderCompletedAtServerIso = '';
+      reopenedPayload.orderStatusUpdatedAtServerIso = '';
+      reopenedPayload.orderUpdatedAtServerIso = '';
+      transaction.set(liveRef, reopenedPayload, { merge:true });
       return { ok:true, status:'reopened', orderId, productionCycle:nextCycle, order:nextOrder };
     });
   }
@@ -60751,7 +61029,30 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
         order:nextOrder
       };
       let createdDeliveryRecord = null;
-      if(deliveryRecordRef && deliveryRecordSnapshot && !deliveryRecordSnapshot.exists()){
+      // Reuse the per-order delivery slot only on the first production transition
+      // of a verified new cycle. Previous completion evidence stays in stageCompletions.
+      const previousDelivery = deliveryRecordSnapshot?.exists() ? getPayloadData(deliveryRecordSnapshot.data()) : null;
+      const newDeliveryCycle = liveSnap.exists() && liveOrder.id === orderId && previousDelivery && previousDelivery.orderId === orderId
+        && previousDelivery.status === 'COMPLETED' && liveCycle > 1 && liveOrder.reopenedAt
+        && (previousDelivery.productionCycle == null || previousDelivery.productionCycle === liveCycle - 1)
+        && typeof previousDelivery.completedAt === 'string' && Number.isFinite(Date.parse(previousDelivery.completedAt))
+        && new Date(previousDelivery.completedAt).toISOString() === previousDelivery.completedAt
+        && Array.isArray(liveOrder.stageCompletions)
+        // Older releases kept the previous cycle's production flags on reopen.
+        // Require an explicit current waiting stage and no receipt in this cycle.
+        && (!hasDeliveryProductionCompletion || (storedStage === 'PRODUCTION_WAITING'
+          && currentStage === storedStage && recordsDeliveryProductionCompletion))
+        && !liveOrder.stageCompletions.some(entry => entry &&
+          (entry.stage === 'PRODUCTION' || entry.stage === 'DELIVERY')
+          && Number(entry.productionCycle) === liveCycle)
+        && liveOrder.stageCompletions.some(entry => entry && entry.stage === 'DELIVERY'
+          && entry.productionCycle === liveCycle - 1 && entry.cycleKnown !== false && entry.confirmed === true
+          // Delivery slot and receipt were written atomically using the same client time.
+          && entry.originalRecordedAt === previousDelivery.completedAt);
+      if(previousDelivery && previousDelivery.status === 'COMPLETED' && !newDeliveryCycle){
+        return { ok:false, status:'delivery-record-mismatch', needsCheck:true, orderId, order:liveOrder };
+      }
+      if(deliveryRecordRef && deliveryRecordSnapshot && (!deliveryRecordSnapshot.exists() || newDeliveryCycle)){
         const items = Array.isArray(nextOrder.items) ? nextOrder.items : [];
         const totalQty = items.reduce((sum, item) => sum + Math.max(0, Math.floor(Number(item && item.quantity || 0)) || 0), 0)
           || Math.max(0, Math.floor(Number(nextOrder.quantity || 0)) || 0);
@@ -68024,7 +68325,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
         }
         return !!(window.OrderModule
           && typeof window.OrderModule.canAcceptCloudOrder === 'function'
-          && window.OrderModule.canAcceptCloudOrder(order));
+          && window.OrderModule.canAcceptCloudOrder(order, liveQueryGeneration > 0));
       });
     }
 
@@ -68294,8 +68595,12 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
         const orderId = String((order && order.id) || '').trim();
         // Do not evict a fresher, still unconfirmed server revision with the old local row.
         const existing = orderGuardVerificationEntries.get(orderId);
-        if(activeIds.has(orderId) && !orderGuardVerificationRetainCounts.has(orderId)
-          && !(existing && existing.liveQueryGeneration && (!existing.settled || existing.failed))) ensureOrderGuardVerification(order);
+        if(!activeIds.has(orderId) || orderGuardVerificationRetainCounts.has(orderId)) return;
+        if(existing && existing.liveQueryGeneration && (!existing.settled || existing.failed)) return;
+        // No consumer awaits this warm-up. A ready proof of the same cycle/revision
+        // needs no new Promise. Actual incoming rows still run the acceptance check.
+        if(existing?.ready && !existing.released && existing.fingerprint === getOrderGuardVerificationFingerprint(order)) return;
+        ensureOrderGuardVerification(order);
       });
       Array.from(orderGuardVerificationEntries.entries()).forEach(([orderId, entry]) => {
         if(!activeIds.has(orderId) && !orderGuardVerificationRetainCounts.has(orderId)) stopOrderGuardVerification(orderId);
@@ -68343,7 +68648,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
         || ['PICKUP_DONE','DELIVERY_DONE','CANCELLED','COMPLETED','DONE'].includes(status);
     }
 
-    async function resolveAmbiguousRemovedLiveOrderDocument(docId, orderId, businessDate, isCurrentQuery){
+    async function resolveAmbiguousRemovedLiveOrderDocument(docId, orderId, businessDate, isCurrentQuery, onTerminal, mayHideMissing){
       const id = String(orderId || '').trim();
       if(!id) return false;
       const statisticsScope = getOrderStatisticsScope();
@@ -68352,6 +68657,10 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
         if(typeof isCurrentQuery === 'function' && !isCurrentQuery()) return false;
         if(!snapshot.metadata || snapshot.metadata.fromCache !== false || snapshot.metadata.hasPendingWrites !== false) return false;
         if(!snapshot.exists()){
+          if(mayHideMissing && !mayHideMissing()){
+            onTerminal?.('obsolete');
+            return false;
+          }
           if(window.OrderModule && typeof window.OrderModule.hideCurrentDayLiveOrderId === 'function'){
             window.OrderModule.hideCurrentDayLiveOrderId(businessDate, id);
           }
@@ -68365,11 +68674,25 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
           && typeof window.OrderModule.isOrderForBusinessDate === 'function'
           && window.OrderModule.isOrderForBusinessDate(order, businessDate));
         const isClosed = isClosedLiveOrderPayload(data);
-        if(!isClosed && belongsToCurrentDate) return false;
+        if(!isClosed && !belongsToCurrentDate && mayHideMissing && !mayHideMissing()){
+          onTerminal?.('obsolete');
+          return false;
+        }
+        if(!isClosed && belongsToCurrentDate){
+          onTerminal?.(); // Still open (e.g. a limited query). Do not poll it.
+          return false;
+        }
         if(isClosed && window.HaetsalOrderLiveQueue && typeof window.HaetsalOrderLiveQueue.receiveLiveOrderDocs === 'function'){
           rememberLiveOrderDocumentWriteSignature(data);
-          const verifiedOrders = await filterIncomingOrdersByCloudGuards([data]);
+          const official = getOfficialLiveOrderFromData(payload);
+          if(!official || String(official.id) !== id) return false;
+          const verifiedOrders = await filterIncomingOrdersByCloudGuards([{ ...data, order:official }]);
           if(typeof isCurrentQuery === 'function' && !isCurrentQuery()) return false;
+          if(!verifiedOrders.length) return false;
+          if(!window.HaetsalOrderLiveQueue.canApplyLifecycleResult(verifiedOrders[0])){
+            onTerminal?.('obsolete');
+            return false;
+          }
           if(verifiedOrders.length){
             window.HaetsalOrderLiveQueue.receiveLiveOrderDocs(verifiedOrders, '완료 주문 개별 상태 확인', {
               statisticsScope,
@@ -68387,6 +68710,9 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
         syncOrderGuardVerifications(true);
         return true;
       }catch(error){
+        if(/(?:permission-denied|unauthenticated|resource-exhausted|invalid-argument)$/.test(String(error?.code || ''))){
+          onTerminal?.(/unauthenticated$/.test(String(error.code)) ? 'auth' : 'blocked');
+        }
         markFirestoreQuotaExceeded(error, 'live-order-removed-check-' + id);
         console.error('Firestore 완료 주문 개별 상태 확인 실패:', realtimeLogCode(error));
         return false;
@@ -68421,6 +68747,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
           }
         }else if(error === 'live-order-guard-unverified' && scopeInstance && proof.isCurrent()){
           scopeInstance.guardUnverified = true;
+          scopeInstance.retryableGuardFailure = !!proof.retryableVerification;
           window.HaetsalConnection.scopeFailed('live-order-query', error);
           if(proof.retryableVerification && !scopeInstance.guardTimer && (scopeInstance.guardChecks || 0) < 2){
             scopeInstance.guardChecks = (scopeInstance.guardChecks || 0) + 1;
@@ -68485,22 +68812,108 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
         let removalReplayPending = false;
         // Keep failed checks within this query generation, independent of the latest membership.
         const unresolvedRemovals = new Set();
+        // Individual checks can fail after a healthy query has already become quiet.
+        // Keep their budget local to this membership, never restart an otherwise healthy stream.
+        const retryDelays = [400, 1500, 6000, 25000, 60000, 180000];
+        const removalTimers = new Map();
+        const cancelRemovalTimer = id => {
+          if(removalTimers.has(id)) clearTimeout(removalTimers.get(id));
+          removalTimers.delete(id);
+        };
+        const clearRemovalTimers = () => {
+          for(const id of removalTimers.keys()) cancelRemovalTimer(id);
+          confirmationCleanups.delete(clearRemovalTimers);
+        };
+        confirmationCleanups.add(clearRemovalTimers);
+        if(scopeInstance) scopeInstance.resumeRemovals = (onlyId) => {
+          if(!restoreProof.isCurrent() || isScopedRealtimeGuardBlocked()) return;
+          for(const id of onlyId ? [onlyId] : unresolvedRemovals){
+            const row = latestOrderLifecycles.get(id);
+            if(!row || row.removalCheck === 'verified') continue;
+            if(row.removalCheck === 'pending'){
+              row.wakePending = true;
+              continue;
+            }
+            if(row.removalTerminal === 'auth'){
+              if(!(scopeInstance.removalAuthProof > row.authAtRead)) continue;
+              row.removalTerminal = false;
+            }
+            if(row.removalTerminal) continue;
+            const remaining = row.lastWake == null ? 0 : 30000 - (Date.now() - row.lastWake);
+            if(remaining > 0){
+              // Retain a real recovery signal even when it arrives inside the cooldown.
+              if(!removalTimers.has(id) || row.retryDue > row.lastWake + 30000){
+                cancelRemovalTimer(id);
+                row.retryDue = row.lastWake + 30000;
+                const wake = setTimeout(() => {
+                  removalTimers.delete(id);
+                  if(!restoreProof.isCurrent() || isScopedRealtimeGuardBlocked() || !unresolvedRemovals.has(id)
+                    || latestOrderLifecycles.get(id) !== row || row.removalCheck || row.removalTerminal
+                    || (typeof navigator !== 'undefined' && navigator.onLine === false)
+                    || (typeof document !== 'undefined' && document.hidden)) return;
+                  row.lastWake = Date.now();
+                  verifyRemoval(makeLiveOrderDocId(id), id, row, { id, productionCycle:row.productionCycle, statusRevision:row.statusRevision });
+                }, remaining);
+                removalTimers.set(id,wake);
+              }
+              continue;
+            }
+            row.lastWake = Date.now();
+            verifyRemoval(makeLiveOrderDocId(id), id, row, {
+              id, productionCycle:row.productionCycle, statusRevision:row.statusRevision
+            });
+          }
+        };
         const verifyRemoval = (docId, id, lifecycle, data) => {
-          if(lifecycle.removalCheck) return;
+          if(lifecycle.removalCheck || lifecycle.pendingPresence || lifecycle.removalTerminal === 'blocked') return;
           const stillCurrent = () => restoreProof.isCurrent() && !isScopedRealtimeGuardBlocked()
-            && latestOrderLifecycles.get(id) === lifecycle
-            && window.HaetsalOrderLiveQueue && typeof window.HaetsalOrderLiveQueue.canApplyLifecycleResult === 'function'
+            && latestOrderLifecycles.get(id) === lifecycle && !lifecycle.pendingPresence && !lifecycle.newAbsence;
+          // The removed row can be an older snapshot. Verify the current server row
+          // even then; only absence needs the original revision fence.
+          const mayHideMissing = () => window.HaetsalOrderLiveQueue && typeof window.HaetsalOrderLiveQueue.canApplyLifecycleResult === 'function'
             && window.HaetsalOrderLiveQueue.canApplyLifecycleResult(data);
-          unresolvedRemovals.add(id);
           if(!stillCurrent()) return;
+          unresolvedRemovals.add(id);
+          cancelRemovalTimer(id);
+          // Only a fresh membership replay can reopen a terminal verification.
+          if(lifecycle.removalTerminal){
+            lifecycle.removalTerminal = false;
+            lifecycle.removalAttempts = 0;
+          }
+          lifecycle.wakePending = false;
+          lifecycle.authAtRead = scopeInstance?.removalAuthProof ?? -1;
           lifecycle.removalCheck = 'pending';
           lifecycle.removalAttempts = (lifecycle.removalAttempts || 0) + 1;
-          resolveAmbiguousRemovedLiveOrderDocument(docId, id, businessDate, stillCurrent).then(verified => {
+          resolveAmbiguousRemovedLiveOrderDocument(docId, id, businessDate, stillCurrent, reason => { lifecycle.removalTerminal = reason || 'open'; }, mayHideMissing).then(verified => {
             if(latestOrderLifecycles.get(id) !== lifecycle) return;
-            lifecycle.removalCheck = verified ? 'verified' : '';
+            const recheck = lifecycle.newAbsence;
+            lifecycle.newAbsence = false;
+            lifecycle.removalCheck = '';
+            if(!stillCurrent()) return;
+            if(recheck && lifecycle.removalTerminal !== 'blocked' && lifecycle.removalTerminal !== 'auth'){
+              verifyRemoval(docId, id, lifecycle, data);
+              return;
+            }
             if(verified){
+              lifecycle.removalCheck = 'verified';
               unresolvedRemovals.delete(id);
               verifiedOpenOrderIds.delete(id);
+            }else if(lifecycle.removalTerminal === 'auth' && scopeInstance?.removalAuthProof > lifecycle.authAtRead && stillCurrent()){
+              scopeInstance.resumeRemovals?.(id);
+            }else if(!lifecycle.removalTerminal && stillCurrent() && lifecycle.removalAttempts <= retryDelays.length){
+              const timer = setTimeout(() => {
+                removalTimers.delete(id);
+                if(!unresolvedRemovals.has(id) || !stillCurrent()) return;
+                if((typeof navigator !== 'undefined' && navigator.onLine === false) || (typeof document !== 'undefined' && document.hidden)) return;
+                verifyRemoval(docId, id, lifecycle, data);
+              }, retryDelays[lifecycle.removalAttempts - 1]);
+              lifecycle.retryDue = Date.now() + retryDelays[lifecycle.removalAttempts - 1];
+              removalTimers.set(id, timer);
+              if(lifecycle.wakePending) scopeInstance?.resumeRemovals?.(id);
+            }else if(lifecycle.wakePending && !lifecycle.removalTerminal && stillCurrent()){
+              // A wake that overlapped the final attempt must survive a transient failure.
+              lifecycle.wakePending = false;
+              scopeInstance?.resumeRemovals?.(id);
             }
           });
         };
@@ -68523,10 +68936,33 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
             : markScopedRealtimeSubscriptionHealthy('live-order-query', scopeInstance, snapshot);
           const verifiedRowsOnly = !snapshotIsHealthy && snapshot.metadata
             && snapshot.metadata.fromCache === false && snapshot.metadata.hasPendingWrites === true;
+          // Pending presence, cached or online, fences any earlier absence read.
+          // Only subsequent clean membership can settle the order.
+          if(snapshot.metadata?.hasPendingWrites && unresolvedRemovals.size){
+            for(const pending of snapshot.docs){
+              if(!pending.metadata?.hasPendingWrites) continue;
+              const data = pending.data()?.data;
+              const id = String((data?.order || data)?.id || '').trim();
+              const prior = unresolvedRemovals.has(id) && latestOrderLifecycles.get(id);
+              if(prior) prior.pendingPresence = true;
+            }
+          }
           if(!snapshotIsHealthy && !verifiedRowsOnly){
-            replayServerSnapshot = true;
-            appliedLiveOrderSignatures.clear();
+            // A metadata-only cache notification has not changed the query baseline.
+            // Preserve membership reconciliation, but don't merge every unchanged order again.
+            const metadataOnly = initialSnapshotReceived && !replayServerSnapshot && snapshot.metadata
+              && snapshot.metadata.fromCache === true && snapshot.metadata.hasPendingWrites === false
+              && snapshot.docChanges().length === 0;
+            // Cached snapshots may include local writes. A later server ACK must
+            // still reconcile the missed interval even if no online event arrived.
+            if(snapshot.metadata?.fromCache) restoreProof.removalReconnect = true;
+            if(metadataOnly) removalReplayPending = true;
+            else{
+              replayServerSnapshot = true;
+              appliedLiveOrderSignatures.clear();
+            }
             if(window.OrderModule && window.OrderModule.setCurrentDayLiveOrderAuthority) window.OrderModule.setCurrentDayLiveOrderAuthority(businessDate, [], false, {
+              metadataOnly,
               retainConfirmed:true,
               status:snapshot.metadata && snapshot.metadata.fromCache === true ? 'cached'
                 : snapshot.metadata && snapshot.metadata.fromCache === false && snapshot.metadata.hasPendingWrites === true ? 'pending-write' : 'unconfirmed'
@@ -68562,7 +68998,11 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
           const changedLiveOrders = [];
           const changedOrderSignatures = new Map();
           const remoteLifecycleRows = [];
-          const replaying = isInitialSnapshot || replayServerSnapshot;
+          // confirmLatest listens on a separate query. Its docChanges have a different baseline.
+          const recheckUnchanged = fromConfirmation && !isInitialSnapshot && !replayServerSnapshot;
+          const currentOrders = recheckUnchanged && Array.isArray(window.OrderModule?.state?.orders)
+            ? new Map(window.OrderModule.state.orders.map(order => [order?.id,order])) : null;
+          const replaying = fromConfirmation || isInitialSnapshot || replayServerSnapshot;
           const changes = replaying
             ? [...snapshot.docs.map(doc => ({ type:'added', doc })), ...snapshot.docChanges().filter(change => change.type === 'removed')]
             : snapshot.docChanges();
@@ -68581,6 +69021,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
             const writeSignature = getLiveOrderDocumentWriteSignature(payload.data);
             if(belongsToCurrentDate && orderId && change.doc.metadata
               && change.doc.metadata.fromCache === false && change.doc.metadata.hasPendingWrites === false){
+              cancelRemovalTimer(orderId);
               unresolvedRemovals.delete(orderId);
               if(isClosedLiveOrderPayload(payload.data)) verifiedOpenOrderIds.delete(orderId);
               else verifiedOpenOrderIds.add(orderId);
@@ -68607,11 +69048,28 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
             }else if(!belongsToCurrentDate){
               return;
             }
-            const signature = writeSignature ? `${change.type === 'removed' ? 'removed' : 'present'}:${writeSignature}` : '';
-            if(verifiedRowsOnly && signature && appliedLiveOrderSignatures.get(orderId)?.signature === signature) return;
+            // A server correction can restore identical contents after a delayed edit.
+            const commitTime = payload.orderUpdatedAtServer;
+            const version = Number.isInteger(commitTime?.seconds) && Number.isInteger(commitTime?.nanoseconds)
+              ? commitTime.seconds + ':' + commitTime.nanoseconds + ':' : '';
+            const signature = writeSignature ? `${change.type === 'removed' ? 'removed' : 'present'}:${version}${writeSignature}` : '';
+            if(signature && appliedLiveOrderSignatures.get(orderId)?.signature === signature){
+              if(verifiedRowsOnly) return;
+              const local = currentOrders?.get(orderId);
+              if(local && change.type !== 'removed' && payload.data.order){
+                // Only compare fields actually present in this nested document.
+                // The local order also contains normalized outer server times.
+                const projected = {};
+                for(const key of Object.keys(changeOrder)) projected[key] = local[key];
+                if(getLiveOrderDocumentWriteSignature({ ...payload.data, order:projected }) === writeSignature) return;
+              }
+            }
             if(signature) changedOrderSignatures.set(orderId, signature);
             rememberLiveOrderDocumentWriteSignature(payload.data);
-            changedLiveOrders.push(payload.data);
+            // Retain the server commit clock outside the order. It is only
+            // evidence for this receive, not a field to persist on the next save.
+            changedLiveOrders.push(payload.orderUpdatedAtServer && payload.data.order
+              ? { ...payload.data, orderUpdatedAtServer:payload.orderUpdatedAtServer } : payload.data);
             if(!(change.doc.metadata && change.doc.metadata.hasPendingWrites)) remoteLifecycleRows.push(payload.data);
           });
           tabletRuntimeDiagnostics.observeRealtimeSnapshot({
@@ -68636,18 +69094,52 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
             && snapshot.size < LIVE_OPEN_ORDER_QUERY_LIMIT;
           // Firestore may report a removal only on a cache snapshot while a local write is pending.
           // A full server replay can prove absence, but only the individual document proves the outcome.
-          if(!serverAuthorityComplete && replaying) removalReplayPending = true;
+          if(snapshotIsHealthy && snapshot.size >= LIVE_OPEN_ORDER_QUERY_LIMIT) restoreProof.removalLimited = true;
+          if(!serverAuthorityComplete && (replaying || snapshot.size >= LIVE_OPEN_ORDER_QUERY_LIMIT)) removalReplayPending = true;
           if(serverAuthorityComplete && snapshotIsHealthy){
             const verifyMembership = replaying || removalReplayPending;
+            // A local write ACK replays membership too. It isn't a network recovery.
+            const freshProof = fromConfirmation || restoreProof.removalReconnect || restoreProof.removalLimited;
+            restoreProof.removalReconnect = restoreProof.removalLimited = false;
             removalReplayPending = false;
             if(verifyMembership || unresolvedRemovals.size){
               const candidates = verifyMembership ? verifiedOpenOrderIds : unresolvedRemovals;
               for(const id of candidates){
                 if(presentOrderIds.has(id)) continue;
-                const prior = latestOrderLifecycles.get(id);
+                let prior = latestOrderLifecycles.get(id);
                 if(!prior || prior.closed || prior.sequence === currentSnapshotSequence) continue;
-                // Permit two retries on fresh server updates, then wait for an authoritative replay.
-                if(!verifyMembership && prior.removalAttempts >= 3) continue;
+                if(prior.removalTerminal === 'blocked') continue;
+                if(freshProof && prior.removalCheck === 'pending' && !prior.pendingPresence){
+                  // Fence the first conflicting proof. A burst of identical empty
+                  // confirmations must let the replacement server read finish.
+                  if(prior.absenceFenced == null && prior.removalAttempts <= retryDelays.length){
+                    prior.absenceFenced = true;
+                    prior.newAbsence = true;
+                  }else prior.wakePending = true;
+                  continue;
+                }
+                if(prior.pendingPresence && prior.removalTerminal === 'auth') prior.pendingPresence = false;
+                if(prior.pendingPresence && prior.removalTerminal !== 'auth'){
+                  // Fence off late responses belonging to the earlier absence.
+                  prior = { ...prior, pendingPresence:false, newAbsence:false, removalCheck:'', removalTerminal:false, removalAttempts:0 };
+                  latestOrderLifecycles.set(id, prior);
+                  cancelRemovalTimer(id);
+                }
+                if(prior.removalTerminal === 'auth'){
+                  if(freshProof && !prior.retriedAuthGap){
+                    prior.retriedAuthGap = true;
+                    prior.removalTerminal = false;
+                  }else{
+                    scopeInstance?.resumeRemovals?.(id);
+                    continue;
+                  }
+                }
+                if(!freshProof && (prior.removalTerminal || prior.removalAttempts >= 3
+                  || (verifyMembership && removalTimers.has(id)))) continue;
+                if(freshProof && prior.removalAttempts > retryDelays.length && !prior.removalTerminal){
+                  scopeInstance?.resumeRemovals?.(id);
+                  continue;
+                }
                 verifyRemoval(makeLiveOrderDocId(id), id, prior, {
                   id, productionCycle:prior.productionCycle, statusRevision:prior.statusRevision
                 });
@@ -69116,6 +69608,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
       // A cache deadline and the only subsequent server proof can both pass while hidden.
       // Reconcile wanted scopes first. Silence alone is never grounds for a restart.
       if(transportWake && !document.hidden && isScopedRealtimeRecoveryAllowed()){
+        scopedRealtimeSubscriptions.get('live-order-query')?.resumeRemovals?.();
         let lastProof = 0;
         for(const entry of scopedRealtimeSubscriptions.values()){
           if(entry.authGeneration === operatorAuthGeneration && entry.status === 'healthy'){
@@ -69144,6 +69637,13 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
         changed = true;
       });
       if(changed) syncScopedRealtimeSubscriptions();
+      if(freshProof && typeof scopedRealtimeSubscriptions !== 'undefined'){
+        const live = scopedRealtimeSubscriptions.get('live-order-query');
+        if(live && !live.released && live.authGeneration === generation){
+          live.removalAuthProof = tokenGeneration;
+          live.resumeRemovals?.();
+        }
+      }
       if(freshProof || changed) window.HaetsalConnection.recover('authenticated-scopes', freshProof);
       return changed;
     }
@@ -69553,7 +70053,7 @@ ${formatByteSize(preview.beforeBytes)} → ${formatByteSize(preview.estimatedAft
             && (retry.authGeneration == null || retry.authGeneration === operatorAuthGeneration)) return true;
         }
         const live = scopedRealtimeSubscriptions.get('live-order-query');
-        return !!(live && live.authGeneration === operatorAuthGeneration && (live.transportUnconfirmed || (live.recoveryChecked
+        return !!(live && live.authGeneration === operatorAuthGeneration && (live.transportUnconfirmed || (live.guardUnverified && live.retryableGuardFailure && !live.guardTimer && live.guardChecks >= 2) || (live.recoveryChecked
           && ['starting','cached'].includes(live.status))));
       },
       getRecoveryState:() => {

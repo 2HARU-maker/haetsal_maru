@@ -80,6 +80,29 @@ async function transaction(){
  assert(fn('completeLiveOrderByTransaction').includes('appendOrderStageCompletion({ ...liveOrder, productionCycle:liveCycle }'));pass('final completion passes the same resolved live cycle into its receipt builder');
  order={...order,deliveryType:'DELIVERY',stageRevision:8};delete order.workStage;
  r=await c.updateLiveOrderStageByTransaction({orderId:'tx',productionCycle:2,baseStageRevision:8,expectedStage:'MEASURE_WAITING',targetStage:'DELIVERY_WAITING',productionCompleted:true,order});assert.equal(r.status,'stage-updated');assert.equal(order.stageCompletions.at(-1).stage,'PRODUCTION');assert.equal(order.stageCompletions.at(-1).productionCycle,2);pass('legacy inferred stage does not falsely prove a changed source stage');
+ const timestamp='2026-12-23T06:03:00.000Z';
+ const record={orderId:'tx',status:'COMPLETED',completedAt:timestamp};
+ c.normalizeDeliveryRecordCloudPayload=x=>x;c.buildPayload=x=>x;
+ c.runTransaction=async(_db,run)=>run({get:async ref=>({exists:()=>true,data:()=>({data:ref==='delivery-tx'?record:{...order,order}})}),set:()=>{writes++}});
+ for(const [when,slot,known,allowed] of [['0','0',true,false],[undefined,timestamp,true,false],[timestamp,at,true,false],[timestamp,timestamp,false,false],[timestamp,timestamp,true,true]]){
+   record.completedAt=slot;
+   order={id:'tx',businessDate:day,status:'PENDING',deliveryType:'DELIVERY',productionCycle:2,workStage:'PRODUCTION_WAITING',stageRevision:9,statusRevision:4,reopenedAt:at,
+     stageCompletions:[{productionCycle:1,stage:'DELIVERY',confirmed:true,cycleKnown:known,originalRecordedAt:when,completedAt:timestamp}]};
+   const before=writes;
+   r=await c.updateLiveOrderStageByTransaction({orderId:'tx',productionCycle:2,baseStageRevision:9,expectedStage:'PRODUCTION_WAITING',targetStage:'DELIVERY_WAITING',productionCompleted:true,order});
+   assert.equal(r.status,allowed?'stage-updated':'delivery-record-mismatch');assert.equal(writes-before,allowed?2:0);
+   order={...order,productionCompleted:true,productionCompletedAt:at};
+   const retry=()=>c.updateLiveOrderStageByTransaction({orderId:'tx',productionCycle:2,baseStageRevision:9,expectedStage:'PRODUCTION_WAITING',targetStage:'DELIVERY_WAITING',productionCompleted:true,order});
+   assert.equal((await retry()).status,allowed?'stage-updated':'delivery-record-mismatch');
+   order.stageCompletions.push({productionCycle:2,stage:'PRODUCTION',confirmed:true,completedAt:at});
+   assert.equal((await retry()).status,'delivery-record-mismatch');assert.equal(writes-before,allowed?4:0);
+   order.productionCompleted=false;order.productionCompletedAt='';
+   assert.equal((await retry()).status,'delivery-record-mismatch');assert.equal(writes-before,allowed?4:0);
+ }
+ c.runTransaction=async(_db,run)=>run({get:async ref=>({exists:()=>ref==='delivery-tx',data:()=>({data:record})}),set:()=>{throw Error('unverified replacement')}});
+ r=await c.updateLiveOrderStageByTransaction({orderId:'tx',productionCycle:2,baseStageRevision:9,expectedStage:'PRODUCTION_WAITING',targetStage:'DELIVERY_WAITING',productionCompleted:true,order});
+ assert.equal(r.status,'delivery-record-mismatch');
+ pass('reuse requires the exact atomic timestamp and a confirmed preceding delivery cycle');
 }
 async function historicalCaller(){
  if(baseline)return;
@@ -90,15 +113,32 @@ async function historicalCaller(){
 async function legacyReopen(){
  if(baseline)return;
  let order={id:'legacy-reopen',businessDate:day,status:'PICKUP_DONE',quantity:1,items:[{menuName:'A',quantity:1}],timestamp:at,processedAt:'',stageRevision:1,statusRevision:1};
- const c=context({firebaseReadyPromise:Promise.resolve(),db:{},normalizeLifecycleRevision:cycle,normalizeLiveOrderStageRevision:cycle,normalizeLiveOrderWorkStage:x=>x,
+ const c=context({serverTimestamp:()=>({seconds:Date.parse(at)/1000,nanoseconds:0}),firebaseReadyPromise:Promise.resolve(),db:{},normalizeLifecycleRevision:cycle,normalizeLiveOrderStageRevision:cycle,normalizeLiveOrderWorkStage:x=>x,
   normalizeLiveOrderStatus:x=>x,isLiveOrderDoneStatus:x=>['PICKUP_DONE','DELIVERY_DONE'].includes(x),getLiveOrderRef:id=>id,makeLiveOrderDocId:id=>'live_order_'+id,getPayloadData:x=>x.data,getOfficialLiveOrderFromData:x=>x.data.order,
-  runTransaction:async(_db,run)=>run({get:async()=>({exists:()=>true,data:()=>({data:{...order,order}})}),set:(_ref,p)=>{order=clone(p.order);}}),buildPayloadWithServerOrderTimes:x=>x});
+  runTransaction:async(_db,run)=>run({get:async()=>({exists:()=>true,data:()=>({data:{...order,orderProcessedAtServer:at,orderCompletedAtServer:at,order}})}),set:(_ref,p)=>{assert.equal(p.orderCompletedAtServer,null);assert.equal(p.orderProcessedAtServer,null);assert.equal(p.order.orderCompletedAtServer,null);assert.equal(p.order.orderProcessedAtServer,null);assert.equal(p.processedAt,'');assert.equal(p.processedBy,'');assert.equal(p.orderProcessedAtServerIso,'');assert.equal(p.orderCompletedAtServerIso,'');assert.equal(p.orderStatusUpdatedAtServerIso,'');order=clone(p.order);}}),buildPayloadWithServerOrderTimes:x=>({...x,orderCompletedAtServerIso:at,orderProcessedAtServerIso:at,orderStatusUpdatedAtServerIso:at})});
  vm.runInContext(['toOrderDate','getCompletedHistoryTimeValue','isCompletedHistoryCurrentCycle','getConfirmedOrderStageCompletions','getCompletedHistoryOrders','appendOrderStageCompletion','reopenLiveOrderByTransaction'].map(fn).join('\n'),c);
  c.window={OrderModule:{getConfirmedStageCompletions:o=>c.getConfirmedOrderStageCompletions(o)}};
+ const late=await c.reopenLiveOrderByTransaction({orderId:order.id,expectedCycle:2,expectedRevision:2});
+ assert.equal(late.status,'stale-cycle');assert.equal(order.status,'PICKUP_DONE');
+ order.completionRequestStatus='retrying';order.completedDocSaved=true;order.completedDocKey='previous';
  const result=await c.reopenLiveOrderByTransaction({orderId:order.id,reopenWorkStage:'MEASURE_WAITING',actor:'synthetic'});assert.equal(result.status,'reopened');assert.equal(order.productionCycle,2);assert.equal(order.stageCompletions.length,1);
+ assert.equal(order.completionRequestStatus,'');assert.equal(order.completedDocSaved,false);assert.equal(order.completedDocKey,'');assert.equal(order.productionCompleted,false);
  const past=c.getCompletedHistoryOrders([order],day)[0];assert.equal(past.historyCycle,null);assert(past.historyPastCycle);assert(!c.isCompletedHistoryCurrentCycle(past));assert.equal(past.historyStages[0].stage,'PRODUCTION');assert.equal(past.historyStages[0].completedAt,'');assert.equal(past.quantity,1);
  const changed={...order,status:'PICKUP_DONE',quantity:3,items:[{menuName:'B',quantity:3}],processedAt:at};changed.stageCompletions=c.appendOrderStageCompletion(changed,'PRODUCTION',at,'fresh');const rows=c.getCompletedHistoryOrders([changed],day);assert.equal(rows.length,2);assert.equal(rows.find(x=>x.historyCycle===null).quantity,1);assert.equal(rows.find(x=>x.historyCycle===2).quantity,3);pass('reopening materializes only proven legacy final stage and preserves unknown cycle/time through the next completion');
  const clientTime='2026-12-10T00:00:00Z';order={id:'clock-reopen',businessDate:day,status:'PICKUP_DONE',productionCycle:1,statusRevision:2,stageRevision:2,quantity:3,items:[{menuName:'B',quantity:3}],processedAt:clientTime,processedAtServer:{seconds:Date.parse(at)/1000,nanoseconds:0},stageCompletions:[{productionCycle:1,stage:'PRODUCTION',completedAt:clientTime,orderSnapshot:{quantity:1}}]};
  await c.reopenLiveOrderByTransaction({orderId:order.id,reopenWorkStage:'PRODUCTION_WAITING',actor:'synthetic'});assert.equal(c.getCompletedHistoryTimeValue(order.stageCompletions[0].completedAt),Date.parse(at));assert.equal(order.stageCompletions[0].originalRecordedAt,clientTime);assert.equal(order.stageCompletions[0].orderSnapshot.quantity,3);assert.equal(c.getCompletedHistoryTimeValue(c.getCompletedHistoryOrders([order],day)[0].historyTimestamp),Date.parse(at));pass('reopening persists resolved terminal server time and final snapshot while preserving the original recorded clock');
+ order={...order,status:'DELIVERY_DONE',deliveryType:'DELIVERY',processedAt:at,productionCycle:1,stageCompletions:[]};
+ let slotStatus='COMPLETED';c.getDeliveryRecordRef=()=> 'delivery';
+ c.runTransaction=async(_db,run)=>run({get:async ref=>({exists:()=>true,data:()=>({data:ref==='delivery'?{orderId:order.id,status:slotStatus,productionCycle:1,completedAt:at}:{order}})}),set:()=>assert.fail('do not advance a cycle that cannot be produced')});
+ for(const stageCompletions of [[],[{stage:'DELIVERY',productionCycle:1,completedAt:at,confirmed:false}],[{stage:'DELIVERY',productionCycle:1,completedAt:'2026-01-01T00:00:00.000Z',confirmed:true}]]){
+  order.stageCompletions=stageCompletions;
+  const blocked=await c.reopenLiveOrderByTransaction({orderId:order.id,reopenWorkStage:'PRODUCTION_WAITING'});
+  assert.equal(blocked.status,'delivery-record-mismatch');assert.equal(blocked.needsCheck,true);assert.equal(order.productionCycle,1);
+ }
+ for(slotStatus of ['WAITING','DELIVERING']){
+   const blocked=await c.reopenLiveOrderByTransaction({orderId:order.id});
+   assert.equal(blocked.status,'delivery-record-mismatch');
+ }
+ pass('legacy or mismatched delivery slot remains closed when the previous receipt is not proven');
 }
 (async()=>{stages();await archives();await transaction();await legacyReopen();await historicalCaller();console.log(JSON.stringify({scope:'actual source functions and synthetic dependencies; not SDK/browser evidence',baseline,tests:results.length,results},null,2));})().catch(error=>{console.error(error);process.exitCode=1;});
